@@ -1,0 +1,5 @@
+[
+  {"id": 1, "type": "compute", "processing_speed": 10, "waiting_queue_limit": 0, "capacity": 1},
+  {"id": 2, "type": "database", "processing_speed": 10, "waiting_queue_limit": 0, "capacity": 1, "access_time": 0.1},
+  {"id": 3, "type": "network", "processing_speed": 10, "waiting_queue_limit": 0, "capacity": 1, "bandwidth_bytes_per_second": 2000000}
+]
