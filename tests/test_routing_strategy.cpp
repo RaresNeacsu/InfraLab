@@ -1,3 +1,4 @@
+#include "server_fixtures.h"
 #undef NDEBUG
 #include <cassert>
 #include <memory>
@@ -11,9 +12,9 @@
 
 void testRoutingStrategy()
 {
-    std::vector<Server> servers{
-        Server(30, 3.0, 1, 1), Server(10, 3.0, 1, 1), Server(20, 1.0, 1, 1)
-    };
+    std::vector<std::unique_ptr<Server>> servers = makeServers({
+        ComputeServer(30, 3.0, 1, 1), ComputeServer(10, 3.0, 1, 1), ComputeServer(20, 1.0, 1, 1)
+    });
     RoundRobinStrategy roundRobin;
     LeastLoadedStrategy leastLoaded;
     FastestServerStrategy fastest;
@@ -40,11 +41,11 @@ void testRoutingStrategy()
     result = fastest.chooseServer(servers);
     assert(result && *result == 1);
 
-    const bool firstAccepted = servers[1].submitRequest(Request(1, 0.0, 1.0), 0.0);
+    const bool firstAccepted = servers[1]->submitRequest(Request(1, 0.0, 1.0), 0.0);
     assert(firstAccepted);
     result = leastLoaded.chooseServer(servers);
     assert(result && *result == 2);
-    const bool secondAccepted = servers[1].submitRequest(Request(2, 0.0, 1.0), 0.0);
+    const bool secondAccepted = servers[1]->submitRequest(Request(2, 0.0, 1.0), 0.0);
     assert(secondAccepted);
     result = fastest.chooseServer(servers);
     assert(result && *result == 0);
@@ -52,8 +53,8 @@ void testRoutingStrategy()
     assert(result && *result == 2);
 
     for (std::size_t index : {std::size_t{0}, std::size_t{2}}) {
-        const bool activeAccepted = servers[index].submitRequest(Request(3, 0.0, 1.0), 0.0);
-        const bool queuedAccepted = servers[index].submitRequest(Request(4, 0.0, 1.0), 0.0);
+        const bool activeAccepted = servers[index]->submitRequest(Request(3, 0.0, 1.0), 0.0);
+        const bool queuedAccepted = servers[index]->submitRequest(Request(4, 0.0, 1.0), 0.0);
         assert(activeAccepted && queuedAccepted);
     }
     for (auto* strategy : strategies) {

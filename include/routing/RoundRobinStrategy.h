@@ -10,7 +10,7 @@ class RoundRobinStrategy : public RoutingStrategy {
         std::unique_ptr<RoutingStrategy> clone() const override;
 
     protected:
-        std::optional<std::size_t> chooseServerImpl(const std::vector<Server>& servers) override;
+        std::optional<std::size_t> chooseServerImpl(const std::vector<std::unique_ptr<Server>>& servers) override;
         void print(std::ostream& os) const override;
 
     private:

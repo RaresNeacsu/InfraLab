@@ -4,7 +4,8 @@
 #include <stdexcept>
 #include "errors/RequestStateError.h"
 
-Request::Request(int id, double arrivalTime, double workUnit) : id(id), arrivalTime(arrivalTime), workUnit(workUnit), state(State::PENDING)
+Request::Request(int id, double arrivalTime, double workUnit, double transferBytes)
+    : id(id), arrivalTime(arrivalTime), workUnit(workUnit), transferBytes(transferBytes), state(State::PENDING)
 {
     if (id <= 0)
     {
@@ -17,6 +18,10 @@ Request::Request(int id, double arrivalTime, double workUnit) : id(id), arrivalT
     if (workUnit <= 0.0f || std::isnan(workUnit) || std::isinf(workUnit))
     {
         throw ConfigurationError("Work unit must be a valid positive double.");
+    }
+    if (!std::isfinite(transferBytes) || transferBytes < 0 || std::trunc(transferBytes) != transferBytes)
+    {
+        throw ConfigurationError("Transfer bytes must be a finite non-negative whole number.");
     }
 }
 

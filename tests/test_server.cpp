@@ -1,3 +1,4 @@
+#include "core/servers/ComputeServer.h"
 #include "errors/RequestStateError.h"
 #include "errors/ConfigurationError.h"
 #undef NDEBUG
@@ -9,13 +10,13 @@
 #include <string>
 #include <vector>
 
-#include "core/Server.h"
+#include "core/servers/Server.h"
 
 void testServer()
 {
     bool caught = false;
     // test constructor and getters ///////////////////////////////////////////
-    const Server initial(3, 2.5f, 2, 1);
+    const ComputeServer initial(3, 2.5f, 2, 1);
     assert(initial.getId() == 3);
     assert(initial.getProcessingSpeed() == 2.5f);
     assert(initial.getWaitingQueueLimit() == 2);
@@ -27,108 +28,108 @@ void testServer()
     caught = false;
     try
     {
-        Server invalid(0, 2.5f, 2, 1);
+        ComputeServer invalid(0, 2.5f, 2, 1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(-1, 2.5f, 2, 1);
+        ComputeServer invalid(-1, 2.5f, 2, 1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(1, 2.5f, 2, 0);
+        ComputeServer invalid(1, 2.5f, 2, 0);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(1, 2.5f, 2, -1);
+        ComputeServer invalid(1, 2.5f, 2, -1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(1, 0.0f, 2, 1);
+        ComputeServer invalid(1, 0.0f, 2, 1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(1, -1.0f, 2, 1);
+        ComputeServer invalid(1, -1.0f, 2, 1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(1, std::numeric_limits<float>::quiet_NaN(), 2, 1);
+        ComputeServer invalid(1, std::numeric_limits<float>::quiet_NaN(), 2, 1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(1, std::numeric_limits<float>::infinity(), 2, 1);
+        ComputeServer invalid(1, std::numeric_limits<float>::infinity(), 2, 1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(1, -std::numeric_limits<float>::infinity(), 2, 1);
+        ComputeServer invalid(1, -std::numeric_limits<float>::infinity(), 2, 1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
     caught = false;
     try
     {
-        Server invalid(1, 2.5f, -1, 1);
+        ComputeServer invalid(1, 2.5f, -1, 1);
     }
     catch (const ConfigurationError&)
     {
         caught = true;
     }
-    assert(caught && "Expected invalid Server parameters to throw");
+    assert(caught && "Expected invalid ComputeServer parameters to throw");
 
     // test submitRequest() - direct admission and rejection ///////////////////////////////////////////
     Request first(1, 1.0f, 4);
     Request second(2, 1.0f, 1);
-    Server direct(4, 2.0f, 0, 1);
+    ComputeServer direct(4, 2.0f, 0, 1);
     bool accepted = direct.submitRequest(first, 1.25f);
     assert(accepted);
     assert(direct.getActiveQueueSize() == 1);
@@ -152,7 +153,7 @@ void testServer()
     assert(direct.getCompletedQueueSize() == 2);
 
     // test submitRequest() - waiting queue and FIFO priority ///////////////////////////////////////////
-    Server fifo(5, 2.0f, 1, 1);
+    ComputeServer fifo(5, 2.0f, 1, 1);
     accepted = fifo.submitRequest(first, 1.0f);
     assert(accepted);
     accepted = fifo.submitRequest(second, 1.0f);
@@ -187,7 +188,7 @@ void testServer()
         -1.0f, std::numeric_limits<float>::quiet_NaN(),
         std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()
     };
-    Server validation(6, 2.0f, 1, 1);
+    ComputeServer validation(6, 2.0f, 1, 1);
     for (float time : invalidTimes)
     {
         caught = false;
@@ -257,7 +258,7 @@ void testServer()
     }
 
     // test waitingQueueToActive() ///////////////////////////////////////////
-    Server transfer(7, 2.0f, 2, 2);
+    ComputeServer transfer(7, 2.0f, 2, 2);
     transfer.waitingQueueToActive(0.0f);
     assert(transfer.getActiveQueueSize() == 0);
     accepted = transfer.submitRequest(first, 1.0f);
@@ -299,7 +300,7 @@ void testServer()
     assert(transfer.getCompletedQueueSize() == 4);
 
     // test completeActiveRequest() - concurrent requests ///////////////////////////////////////////
-    Server concurrent(8, 2.0f, 0, 2);
+    ComputeServer concurrent(8, 2.0f, 0, 2);
     accepted = concurrent.submitRequest(first, 1.0f);
     assert(accepted);
     accepted = concurrent.submitRequest(second, 1.0f);
@@ -331,7 +332,7 @@ void testServer()
     assert(concurrent.getCompletedQueueSize() == 2 && "Repeated updates must not duplicate completions");
 
     // test completeActiveRequest() - late update ///////////////////////////////////////////
-    Server overdue(9, 2.0f, 0, 2);
+    ComputeServer overdue(9, 2.0f, 0, 2);
     accepted = overdue.submitRequest(first, 1.0f);
     assert(accepted);
     accepted = overdue.submitRequest(second, 1.0f);
@@ -341,19 +342,20 @@ void testServer()
     assert(overdue.getCompletedQueueSize() == 2 && "One update must complete all due Requests");
 
     // test operator<< - empty server and chaining ///////////////////////////////////////////
-    const Server printableEmpty(10, 2.5f, 3, 2);
+    const ComputeServer printableEmpty(10, 2.5f, 3, 2);
     std::ostringstream emptyOutput;
     std::ostream& returnedStream = (emptyOutput << printableEmpty);
     assert(&returnedStream == &emptyOutput);
     const std::string emptyText =
         "Server ID: 10 | Processing Speed: 2.5 workunits/sec per request\n"
+        "Type: compute\n"
         "Waiting (0/3)\n    (none)\nActive (0/2)\n    (none)\nCompleted (0)\n    (none)\n"
         "Rejected (0)\nTotal (0)\nMax Waiting Queue Size (0)\n";
     assert(emptyOutput.str() == emptyText);
     returnedStream << "end";
     assert(emptyOutput.str() == emptyText + "end");
     // test completeActiveRequest() - empty server ///////////////////////////////////////////
-    Server empty(11, 2.0f, 0, 1);
+    ComputeServer empty(11, 2.0f, 0, 1);
     empty.completeActiveRequest(0.0f);
     for (float time : invalidTimes)
     {
@@ -371,18 +373,19 @@ void testServer()
     }
 
     // test operator<< - request queues and timing ///////////////////////////////////////////
-    Server report(12, 2.0f, 2, 1);
+    ComputeServer report(12, 2.0f, 2, 1);
     Request done(21, 1.0f, 4);
     Request waiting(22, 1.5f, 1);
     accepted = report.submitRequest(done, 1.5f);
     assert(accepted);
     accepted = report.submitRequest(waiting, 2.0f);
     assert(accepted);
-    const Server& constReport = report;
+    const ComputeServer& constReport = report;
     std::ostringstream beforeOutput;
     beforeOutput << constReport;
     const std::string beforeText =
         "Server ID: 12 | Processing Speed: 2 workunits/sec per request\n"
+        "Type: compute\n"
         "Waiting (1/2)\n    Request #22 | Arrival: 1.5 s | Work units: 1 | State: PENDING\n"
         "Active (1/1)\n    Request #21 | Arrival: 1 s | Work units: 4 | State: IN_PROGRESS"
         "\n    Start: 1.5 s | Waiting: 0.5 s\nCompleted (0)\n    (none)\n"
@@ -396,6 +399,7 @@ void testServer()
     lateOutput << constReport;
     const std::string lateText =
         "Server ID: 12 | Processing Speed: 2 workunits/sec per request\n"
+        "Type: compute\n"
         "Waiting (1/2)\n    Request #22 | Arrival: 1.5 s | Work units: 1 | State: PENDING\n"
         "Active (0/1)\n    (none)\n"
         "Completed (1)\n    Request #21 | Arrival: 1 s | Work units: 4 | State: COMPLETED"
@@ -417,7 +421,7 @@ void testServer()
     assert(chainedOutput.str() == emptyText + finalOutput.str());
 
     // Collection returns cumulative snapshots and replaces destination contents.
-    Server collection(13, 2.0, 1, 2);
+    ComputeServer collection(13, 2.0, 1, 2);
     std::vector<Request> collectedCompleted{Request(30, 0.0, 1.0)};
     std::vector<Request> collectedRejected{Request(30, 0.0, 1.0)};
     collection.collectCompletedRequests(collectedCompleted);
@@ -429,7 +433,7 @@ void testServer()
         assert(admitted == (id <= 33));
     }
     collection.completeActiveRequest(0.5);
-    const Server& collectionView = collection;
+    const ComputeServer& collectionView = collection;
     collectionView.collectCompletedRequests(collectedCompleted);
     collectionView.collectRejectedRequests(collectedRejected);
     assert(collectedCompleted.size() == 2);
@@ -455,8 +459,8 @@ void testServer()
     assert(collection.getCompletedQueueSize() == 3);
 
     // test nextCompletionTime() ///////////////////////////////////////////
-    Server completionQuery(15, 2.0f, 1, 2);
-    const Server& query = completionQuery;
+    ComputeServer completionQuery(15, 2.0f, 1, 2);
+    const ComputeServer& query = completionQuery;
     assert(query.nextCompletionTime() == std::numeric_limits<float>::infinity() &&
            "Idle server must return positive infinity");
 
@@ -496,7 +500,7 @@ void testServer()
            "With no active Requests the result must be positive infinity, even with waiting Requests");
 
     // test operator= - populated servers and replacement of old state ///////////////////////////////////////////
-    Server assignmentSource(70, 2.0f, 1, 2);
+    ComputeServer assignmentSource(70, 2.0f, 1, 2);
     accepted = assignmentSource.submitRequest(Request(70, 0.0f, 8), 0.0f);
     assert(accepted);
     accepted = assignmentSource.submitRequest(Request(71, 0.0f, 1), 0.0f);
@@ -507,7 +511,7 @@ void testServer()
     assert(!accepted);
     assignmentSource.completeActiveRequest(0.5f);
     // Source now has one active, one waiting, one completed and one rejected.
-    Server assignmentTarget(80, 1.0f, 1, 1);
+    ComputeServer assignmentTarget(80, 1.0f, 1, 1);
     accepted = assignmentTarget.submitRequest(Request(80, 0.0f, 1), 0.0f);
     assert(accepted);
     accepted = assignmentTarget.submitRequest(Request(81, 0.0f, 2), 0.0f);
@@ -515,8 +519,8 @@ void testServer()
     accepted = assignmentTarget.submitRequest(Request(82, 0.0f, 1), 0.0f);
     assert(!accepted);
     assignmentTarget.completeActiveRequest(1.0f);
-    const Server& sourceView = assignmentSource;
-    const Server& assignmentResult = (assignmentTarget = sourceView);
+    const ComputeServer& sourceView = assignmentSource;
+    const ComputeServer& assignmentResult = (assignmentTarget = sourceView);
     assert(&assignmentResult == &assignmentTarget && "Assignment must return the destination by reference");
     assert(assignmentTarget.getId() == 70);
     assert(assignmentTarget.getProcessingSpeed() == 2.0f);
@@ -533,14 +537,14 @@ void testServer()
     assert(targetAfterAssignment.str() == sourceBeforeAssignment.str());
 
     // test operator= - self assignment and chaining ///////////////////////////////////////////
-    const Server& selfAlias = assignmentTarget;
-    const Server& selfResult = (assignmentTarget = selfAlias);
+    const ComputeServer& selfAlias = assignmentTarget;
+    const ComputeServer& selfResult = (assignmentTarget = selfAlias);
     assert(&selfResult == &assignmentTarget);
     std::ostringstream afterSelfAssignment;
     afterSelfAssignment << assignmentTarget;
     assert(afterSelfAssignment.str() == targetAfterAssignment.str());
-    Server chainFirst(90, 1.0f, 0, 1);
-    Server chainSecond(91, 3.0f, 0, 1);
+    ComputeServer chainFirst(90, 1.0f, 0, 1);
+    ComputeServer chainSecond(91, 3.0f, 0, 1);
     chainFirst = chainSecond = sourceView;
     std::ostringstream chainFirstOutput;
     std::ostringstream chainSecondOutput;
@@ -583,7 +587,7 @@ void testServer()
     assert(targetRejected.size() == 1 && "Repeated collection must preserve the copied history");
 
     // test operator= - empty source clears every destination queue ///////////////////////////////////////////
-    const Server emptyAssignmentSource(92, 3.5f, 0, 1);
+    const ComputeServer emptyAssignmentSource(92, 3.5f, 0, 1);
     chainFirst = emptyAssignmentSource;
     assert(chainFirst.getId() == 92);
     assert(chainFirst.getProcessingSpeed() == 3.5f);
@@ -606,7 +610,7 @@ void testServer()
     assert(chainSecond.getWaitingQueueSize() == 1);
 
     // test fractional workUnit - scheduling and collection ///////////////////////////////////////////
-    Server fractionalServer(100, 2.0f, 1, 1);
+    ComputeServer fractionalServer(100, 2.0f, 1, 1);
     accepted = fractionalServer.submitRequest(Request(100, 1.0f, 2.5f), 1.0f);
     assert(accepted);
     assert(fractionalServer.nextCompletionTime() == 2.25f);
@@ -621,8 +625,8 @@ void testServer()
     assert(fractionalServer.getActiveQueueSize() == 0);
 
     // Four simultaneous arrivals: one active, two waiting, one rejected.
-    Server statisticsServer(101, 1.0f, 2, 1);
-    const auto checkStatistics = [](const Server& server, int expectedCompleted,
+    ComputeServer statisticsServer(101, 1.0f, 2, 1);
+    const auto checkStatistics = [](const ComputeServer& server, int expectedCompleted,
                                     int expectedRejected, int expectedTotal, int expectedPeak) {
         int completedCount = -1;
         int rejectedCount = -1;
@@ -674,12 +678,12 @@ void testServer()
     assert(statisticsServer.getCompletedQueueSize() == 3);
     checkStatistics(statisticsServer, 3, 1, 4, 2);
     checkStatistics(statisticsServer, 3, 1, 4, 2);
-    const Server statisticsCopy(statisticsServer);
+    const ComputeServer statisticsCopy(statisticsServer);
     checkStatistics(statisticsCopy, 3, 1, 4, 2);
-    Server statisticsAssigned(102, 1.0f, 0, 1);
+    ComputeServer statisticsAssigned(102, 1.0f, 0, 1);
     statisticsAssigned = statisticsServer;
     checkStatistics(statisticsAssigned, 3, 1, 4, 2);
-    const Server emptyStatistics(103, 1.0f, 0, 1);
+    const ComputeServer emptyStatistics(103, 1.0f, 0, 1);
     statisticsAssigned = emptyStatistics;
     checkStatistics(statisticsAssigned, 0, 0, 0, 0);
     std::ostringstream statisticsAfterCollection;

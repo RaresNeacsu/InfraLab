@@ -1,3 +1,5 @@
+#include "server_fixtures.h"
+#include "io/file_loading.h"
 #include "errors/ConfigurationError.h"
 #include "errors/SimulationTimeError.h"
 #include "routing/RoundRobinStrategy.h"
@@ -28,8 +30,8 @@ void assertCurrentTime(const Simulation& simulation, float expectedTime)
 
 void testSimulation()
 {
-    const std::vector<Server> servers{Server(1, 2.0f, 2, 1)};
-    const std::vector<Server> noServers;
+    const std::vector<std::unique_ptr<Server>> servers = makeServers({ComputeServer(1, 2.0f, 2, 1)});
+    const std::vector<std::unique_ptr<Server>> noServers;
     const std::vector<Request> noTraffic;
     const std::vector<Request> traffic{Request(1, 1.0f, 2)};
     bool caught = false;
@@ -346,17 +348,17 @@ void testSimulation()
 
 
     // test step() - earliest event across servers and independent snapshots ///////////////////////////////////////////
-    Server busy(2, 2.0f, 1, 2);
+    ComputeServer busy(2, 2.0f, 1, 2);
     bool accepted = busy.submitRequest(Request(15, 0.0f, 8), 0.0f);
     assert(accepted);
     accepted = busy.submitRequest(Request(16, 0.0f, 3), 0.0f);
     assert(accepted);
-    Server faster(3, 4.0f, 0, 1);
+    ComputeServer faster(3, 4.0f, 0, 1);
     accepted = faster.submitRequest(Request(19, 0.0f, 3), 0.0f);
     assert(accepted);
-    const Server idle(4, 1.0f, 0, 1);
-    Simulation snapshots(std::vector<Server>{idle, busy, faster}, noTraffic, 20.0f, std::make_unique<RoundRobinStrategy>());
-    Simulation reordered(std::vector<Server>{faster, busy, idle}, noTraffic, 20.0f, std::make_unique<RoundRobinStrategy>());
+    const ComputeServer idle(4, 1.0f, 0, 1);
+    Simulation snapshots(makeServers({idle, busy, faster}), noTraffic, 20.0f, std::make_unique<RoundRobinStrategy>());
+    Simulation reordered(makeServers({faster, busy, idle}), noTraffic, 20.0f, std::make_unique<RoundRobinStrategy>());
     faster.completeActiveRequest(0.75f);
     busy.completeActiveRequest(4.0f);
     Simulation::StepResult snapshotResult = snapshots.step();
@@ -379,7 +381,7 @@ void testSimulation()
     const SimulationReport remainingSnapshot = snapshots.collectReport();
     assert(remainingSnapshot.getCompletedRequestsCount() == 3);
     assert(firstSnapshot.getCompletedRequestsCount() == 1);
-    Simulation finishedServers(std::vector<Server>{busy, faster}, noTraffic, 20.0f, std::make_unique<RoundRobinStrategy>());
+    Simulation finishedServers(makeServers({busy, faster}), noTraffic, 20.0f, std::make_unique<RoundRobinStrategy>());
     snapshotResult = finishedServers.step();
     assert(snapshotResult == Simulation::StepResult::Completed);
 
@@ -391,7 +393,7 @@ void testSimulation()
     assert(result == Simulation::StepResult::Completed);
 
     // test step() - arrival at zero and fractional completion ///////////////////////////////////////////
-    Simulation singleStep(std::vector<Server>{Server(20, 2.0f, 0, 1)},
+    Simulation singleStep(makeServers({ComputeServer(20, 2.0f, 0, 1)}),
         std::vector<Request>{Request(20, 0.0f, 3)}, 10.0f, std::make_unique<RoundRobinStrategy>());
     result = singleStep.step();
     assertCurrentTime(singleStep, 0.0f);
@@ -403,7 +405,7 @@ void testSimulation()
     assert(result == Simulation::StepResult::Completed);
 
     // test step() - all equal-time arrivals processed together ///////////////////////////////////////////
-    Simulation sameTime(std::vector<Server>{Server(21, 1.0f, 0, 2)},
+    Simulation sameTime(makeServers({ComputeServer(21, 1.0f, 0, 2)}),
         std::vector<Request>{Request(21, 1.0f, 2), Request(22, 1.0f, 1)}, 10.0f, std::make_unique<RoundRobinStrategy>());
     result = sameTime.step();
     assertCurrentTime(sameTime, 1.0f);
@@ -418,7 +420,7 @@ void testSimulation()
     assert(result == Simulation::StepResult::Completed);
 
     // test step() - completion before arrival at the same time ///////////////////////////////////////////
-    Simulation completionBeforeArrival(std::vector<Server>{Server(22, 1.0f, 0, 1)},
+    Simulation completionBeforeArrival(makeServers({ComputeServer(22, 1.0f, 0, 1)}),
         std::vector<Request>{Request(23, 0.0f, 1), Request(24, 1.0f, 2)}, 10.0f, std::make_unique<RoundRobinStrategy>());
     result = completionBeforeArrival.step();
     assertCurrentTime(completionBeforeArrival, 0.0f);
@@ -428,7 +430,7 @@ void testSimulation()
     assert(result == Simulation::StepResult::EventProcessed);
 
     // test step() - waiting requests before new arrivals ///////////////////////////////////////////
-    Simulation waitingPriority(std::vector<Server>{Server(23, 1.0f, 1, 1)},
+    Simulation waitingPriority(makeServers({ComputeServer(23, 1.0f, 1, 1)}),
         std::vector<Request>{Request(25, 0.0f, 1), Request(26, 0.0f, 2), Request(27, 1.0f, 4)}, 20.0f, std::make_unique<RoundRobinStrategy>());
     result = waitingPriority.step();
     assertCurrentTime(waitingPriority, 0.0f);
@@ -446,7 +448,7 @@ void testSimulation()
     assert(result == Simulation::StepResult::Completed);
 
     // test step() - round robin persists between steps and wraps ///////////////////////////////////////////
-    Simulation roundRobin(std::vector<Server>{Server(24, 1.0f, 0, 2), Server(25, 2.0f, 0, 2)},
+    Simulation roundRobin(makeServers({ComputeServer(24, 1.0f, 0, 2), ComputeServer(25, 2.0f, 0, 2)}),
         std::vector<Request>{Request(28, 0.0f, 4), Request(29, 0.5f, 2), Request(30, 1.0f, 1)}, 10.0f, std::make_unique<RoundRobinStrategy>());
     result = roundRobin.step();
     assertCurrentTime(roundRobin, 0.0f);
@@ -470,7 +472,7 @@ void testSimulation()
     assert(result == Simulation::StepResult::Completed);
 
     // test step() - refusal consumes arrival without stopping simulation ///////////////////////////////////////////
-    Simulation refusal(std::vector<Server>{Server(26, 1.0f, 0, 1)},
+    Simulation refusal(makeServers({ComputeServer(26, 1.0f, 0, 1)}),
         std::vector<Request>{Request(31, 0.0f, 3), Request(32, 1.0f, 1)}, 10.0f, std::make_unique<RoundRobinStrategy>());
     result = refusal.step();
     assertCurrentTime(refusal, 0.0f);
@@ -492,7 +494,7 @@ void testSimulation()
     result = lateArrival.step();
     assertCurrentTime(lateArrival, 4.0f);
     assert(result == Simulation::StepResult::TimeLimitReached);
-    Simulation lateCompletion(std::vector<Server>{Server(27, 1.0f, 0, 1)},
+    Simulation lateCompletion(makeServers({ComputeServer(27, 1.0f, 0, 1)}),
         std::vector<Request>{Request(34, 0.0f, 5)}, 4.0f, std::make_unique<RoundRobinStrategy>());
     result = lateCompletion.step();
     assertCurrentTime(lateCompletion, 0.0f);
@@ -502,7 +504,7 @@ void testSimulation()
     assert(result == Simulation::StepResult::TimeLimitReached);
 
     // test step() - events exactly at maximum time are processed ///////////////////////////////////////////
-    Simulation boundaryArrival(std::vector<Server>{Server(28, 1.0f, 0, 1)},
+    Simulation boundaryArrival(makeServers({ComputeServer(28, 1.0f, 0, 1)}),
         std::vector<Request>{Request(35, 4.0f, 1)}, 4.0f, std::make_unique<RoundRobinStrategy>());
     result = boundaryArrival.step();
     assertCurrentTime(boundaryArrival, 4.0f);
@@ -510,7 +512,7 @@ void testSimulation()
     result = boundaryArrival.step();
     assertCurrentTime(boundaryArrival, 4.0f);
     assert(result == Simulation::StepResult::TimeLimitReached);
-    Simulation boundaryCompletion(std::vector<Server>{Server(29, 1.0f, 0, 1)},
+    Simulation boundaryCompletion(makeServers({ComputeServer(29, 1.0f, 0, 1)}),
         std::vector<Request>{Request(36, 0.0f, 4)}, 4.0f, std::make_unique<RoundRobinStrategy>());
     result = boundaryCompletion.step();
     assertCurrentTime(boundaryCompletion, 0.0f);
@@ -522,11 +524,11 @@ void testSimulation()
     assert(result == Simulation::StepResult::Completed);
 
     // test step() - skip a full server and resume after the accepting server ///////////////////////////////////////////
-    Server occupiedA(40, 1.0f, 0, 1);
-    const Server freeB(41, 1.0f, 0, 1);
+    ComputeServer occupiedA(40, 1.0f, 0, 1);
+    const ComputeServer freeB(41, 1.0f, 0, 1);
     accepted = occupiedA.submitRequest(Request(40, 0.0f, 10), 0.0f);
     assert(accepted); // A remains busy until 10; B starts idle.
-    Simulation rejectionRotation(std::vector<Server>{occupiedA, freeB},
+    Simulation rejectionRotation(makeServers({occupiedA, freeB}),
         std::vector<Request>{Request(41, 1.0f, 1), Request(42, 3.0f, 1)}, 20.0f, std::make_unique<RoundRobinStrategy>());
     result = rejectionRotation.step(); // Arrival at 1 skips full A and starts on B.
     assertCurrentTime(rejectionRotation, 1.0f);
@@ -581,9 +583,9 @@ void testSimulation()
     assert(boundaryReport.averageResponseTime() == 4.0f);
 
     // test collectReport() - original scenario ///////////////////////////////////////////
-    const std::vector<Server> originalServers{
-        Server(50, 2.0f, 2, 1), Server(51, 2.0f, 2, 1)
-    };
+    const std::vector<std::unique_ptr<Server>> originalServers = makeServers({
+        ComputeServer(50, 2.0f, 2, 1), ComputeServer(51, 2.0f, 2, 1)
+    });
     const std::vector<Request> originalTraffic{
         Request(50, 0.0f, 6), Request(51, 0.0f, 6), Request(52, 0.0f, 6)
     };
@@ -603,7 +605,7 @@ void testSimulation()
     assert(originalReport.averageResponseTime() == 4.0f);
     assert(originalReport.getCompletedRequests().size() == 3);
     assert(originalReport.getRejectedRequests().empty());
-    // Server A completes requests 50 and 52; B completes request 51.
+    // ComputeServer A completes requests 50 and 52; B completes request 51.
     // Report order is server collection order, not global completion order.
     const std::vector<Request>& originalCompleted = originalReport.getCompletedRequests();
     assert(originalCompleted[0].getId() == 50);
@@ -646,7 +648,7 @@ void testSimulation()
     assert(drainedRotation.getRejectedRequestsCount() == 0);
 
     // test operator<< - empty traffic and const Simulation ///////////////////////////////////////////
-    const std::vector<Server> outputServers{Server(60, 2.0f, 1, 1), Server(61, 1.0f, 1, 1)};
+    const std::vector<std::unique_ptr<Server>> outputServers = makeServers({ComputeServer(60, 2.0f, 1, 1), ComputeServer(61, 1.0f, 1, 1)});
     const Simulation outputEmpty(outputServers, noTraffic, 12.0f, std::make_unique<RoundRobinStrategy>());
     std::ostringstream emptyState;
     std::ostream& returnedStream = (emptyState << outputEmpty);
@@ -655,7 +657,7 @@ void testSimulation()
     expectedEmptyState << "Simulation State:\nCurrent Time: 0\nMaximum Time: 12\n"
                        << "Next Arrival Index: 0\nRouting Strategy: RoundRobinStrategy(currentIndex=0)\n"
                        << "Incoming Requests:\n\nServers:\n"
-                       << outputServers[0] << "\n" << outputServers[1] << "\n";
+                       << *outputServers[0] << "\n" << *outputServers[1] << "\n";
     assert(emptyState.str() == expectedEmptyState.str());
     returnedStream << "end";
     assert(emptyState.str() == expectedEmptyState.str() + "end");
@@ -670,13 +672,13 @@ void testSimulation()
     expectedInitialState << "Simulation State:\nCurrent Time: 0\nMaximum Time: 12\n"
                          << "Next Arrival Index: 0\nRouting Strategy: RoundRobinStrategy(currentIndex=0)\nIncoming Requests:\n"
                          << "  " << outputTraffic[0] << "\n  " << outputTraffic[1] << "\n" << "\nServers:\n"
-                         << outputServers[0] << "\n" << outputServers[1] << "\n";
+                         << *outputServers[0] << "\n" << *outputServers[1] << "\n";
     assert(initialState.str() == expectedInitialState.str() && "Output must preserve incoming and server order");
     result = printableSimulation.step();
     assertCurrentTime(printableSimulation, 1.0f);
     assert(result == Simulation::StepResult::EventProcessed);
-    std::vector<Server> expectedOutputServers = outputServers;
-    accepted = expectedOutputServers[0].submitRequest(outputTraffic[0], 1.0f);
+    std::vector<std::unique_ptr<Server>> expectedOutputServers = makeServers({ComputeServer(60, 2.0f, 1, 1), ComputeServer(61, 1.0f, 1, 1)});
+    accepted = expectedOutputServers[0]->submitRequest(outputTraffic[0], 1.0f);
     assert(accepted);
     std::ostringstream steppedState;
     steppedState << printableView;
@@ -684,7 +686,7 @@ void testSimulation()
     expectedSteppedState << "Simulation State:\nCurrent Time: 1\nMaximum Time: 12\n"
                          << "Next Arrival Index: 1\nRouting Strategy: RoundRobinStrategy(currentIndex=1)\nIncoming Requests:\n"
                          << "  " << outputTraffic[0] << "\n  " << outputTraffic[1] << "\n" << "\nServers:\n"
-                         << expectedOutputServers[0] << "\n" << expectedOutputServers[1] << "\n";
+                         << *expectedOutputServers[0] << "\n" << *expectedOutputServers[1] << "\n";
     assert(steppedState.str() == expectedSteppedState.str());
     std::ostringstream repeatedState;
     repeatedState << printableView;
@@ -723,7 +725,7 @@ void testSimulation()
     assert(limitState.str().find("Next Arrival Index: 0\nRouting Strategy: RoundRobinStrategy(currentIndex=0)\n") != std::string::npos);
 
     // test fractional workUnit - full simulation and report ///////////////////////////////////////////
-    Simulation fractionalSimulation(std::vector<Server>{Server(100, 2.0f, 1, 1)},
+    Simulation fractionalSimulation(makeServers({ComputeServer(100, 2.0f, 1, 1)}),
         std::vector<Request>{Request(100, 0.0f, 1.5f), Request(101, 0.0f, 1.5f)}, 10.0f, std::make_unique<RoundRobinStrategy>());
     result = fractionalSimulation.step();
     assert(result == Simulation::StepResult::EventProcessed);
@@ -767,10 +769,10 @@ void testSimulation()
     assert(fractionalSimulationReport.getCompletedRequestsCount() == 2);
 
     // Skip full A: accept on B, then C, then wrap around to B's queue.
-    Server fullA(201, 1.0f, 0, 1);
+    ComputeServer fullA(201, 1.0f, 0, 1);
     const bool seeded = fullA.submitRequest(Request(200, 0.0f, 10), 0.0f);
     assert(seeded);
-    Simulation fallback(std::vector<Server>{fullA, Server(202, 1.0f, 1, 1), Server(203, 1.0f, 0, 1)},
+    Simulation fallback(makeServers({fullA, ComputeServer(202, 1.0f, 1, 1), ComputeServer(203, 1.0f, 0, 1)}),
         std::vector<Request>{Request(201, 1.0f, 2), Request(202, 1.0f, 2),
                              Request(203, 1.0f, 2), Request(204, 1.0f, 2)}, 20.0f, std::make_unique<RoundRobinStrategy>());
     result = fallback.step();
@@ -803,7 +805,7 @@ void testSimulation()
     assert(fallbackCompleted[2].getId() == 203);
     assert(fallbackCompleted[3].getId() == 202);
 
-    Simulation separateTimings(std::vector<Server>{Server(301, 1.0f, 0, 1), Server(302, 2.0f, 0, 1)},
+    Simulation separateTimings(makeServers({ComputeServer(301, 1.0f, 0, 1), ComputeServer(302, 2.0f, 0, 1)}),
         std::vector<Request>{Request(301, 0.0f, 1.0f), Request(302, 0.0f, 0.5f)}, 10.0f, std::make_unique<RoundRobinStrategy>());
     for (int step = 0; step < 4; ++step) {
         result = separateTimings.step();
@@ -822,7 +824,7 @@ void testSimulation()
     std::ostringstream unfinishedTimingOutput;
     unfinishedTimingOutput << lateCompletionReport;
     assert(unfinishedTimingOutput.str().find("Average waiting=N/A") != std::string::npos);
-    Simulation preciseTime({Server(401, 1.0, 0, 1)},
+    Simulation preciseTime(makeServers({ComputeServer(401, 1.0, 0, 1)}),
         {Request(401, 16777216.0, 1.0)}, 16777218.0, std::make_unique<RoundRobinStrategy>());
     result = preciseTime.step();
     assert(result == Simulation::StepResult::EventProcessed);
@@ -832,7 +834,7 @@ void testSimulation()
     assert(result == Simulation::StepResult::Completed);
     assert(preciseTime.collectReport().getCompletedRequests()[0].responseTime() == 1.0);
 
-    Simulation longDuration({Server(402, 1e-30, 0, 1)}, {Request(402, 0.0, 1e30)}, 10.0, std::make_unique<RoundRobinStrategy>());
+    Simulation longDuration(makeServers({ComputeServer(402, 1e-30, 0, 1)}), {Request(402, 0.0, 1e30)}, 10.0, std::make_unique<RoundRobinStrategy>());
     result = longDuration.step();
     assert(result == Simulation::StepResult::EventProcessed);
     result = longDuration.step();
@@ -842,7 +844,7 @@ void testSimulation()
     for (const double speed : {std::numeric_limits<double>::min(), 1.0}) {
         const double work = speed == 1.0 ? 1.0 : std::numeric_limits<double>::max();
         const double arrival = speed == 1.0 ? 1e20 : 0.0;
-        Simulation invalidDuration({Server(403, speed, 0, 1)},
+        Simulation invalidDuration(makeServers({ComputeServer(403, speed, 0, 1)}),
             {Request(403, arrival, work)}, 1e21, std::make_unique<RoundRobinStrategy>());
         bool durationRejected = false;
         try {
@@ -855,13 +857,13 @@ void testSimulation()
         assert(failedReport.getServerReports()[0].getTotalRequestsCount() == 0);
     }
 
-    Server historyServer(404, 1.0, 0, 1);
+    ComputeServer historyServer(404, 1.0, 0, 1);
     const bool historyAccepted = historyServer.submitRequest(Request(404, 0.0, 1.0), 0.0);
     assert(historyAccepted);
     historyServer.completeActiveRequest(1.0);
     std::vector<Request> previouslyCollected;
     historyServer.collectCompletedRequests(previouslyCollected);
-    Simulation preservedHistory({historyServer}, {}, 10.0, std::make_unique<RoundRobinStrategy>());
+    Simulation preservedHistory(makeServers({historyServer}), {}, 10.0, std::make_unique<RoundRobinStrategy>());
     const auto preservedReport = preservedHistory.collectReport();
     assert(previouslyCollected.size() == 1);
     assert(preservedReport.getCompletedRequestsCount() == 1);
@@ -869,13 +871,13 @@ void testSimulation()
 
     bool duplicateServerRejected = false;
     try {
-        const Simulation duplicateServers({Server(405, 1.0, 0, 1), Server(405, 2.0, 0, 1)}, {}, 10.0, std::make_unique<RoundRobinStrategy>());
+        const Simulation duplicateServers(makeServers({ComputeServer(405, 1.0, 0, 1), ComputeServer(405, 2.0, 0, 1)}), {}, 10.0, std::make_unique<RoundRobinStrategy>());
     } catch (const ConfigurationError&) {
         duplicateServerRejected = true;
     }
     assert(duplicateServerRejected);
 
-    const std::vector<Server> policyServers{Server(10, 1.0, 1, 1), Server(20, 2.0, 1, 1)};
+    const std::vector<std::unique_ptr<Server>> policyServers = makeServers({ComputeServer(10, 1.0, 1, 1), ComputeServer(20, 2.0, 1, 1)});
     const std::vector<Request> policyTraffic{Request(501, 0.0, 4.0), Request(502, 1.0, 4.0)};
     Simulation least(policyServers, policyTraffic, 20.0, std::make_unique<LeastLoadedStrategy>());
     Simulation fast(policyServers, policyTraffic, 20.0, std::make_unique<FastestServerStrategy>());
@@ -908,4 +910,43 @@ void testSimulation()
     assert(policyStep == Simulation::StepResult::EventProcessed);
     assert(copied.collectReport().getServerReports()[1].getTotalRequestsCount() == 1);
     assert(assigned.collectReport().getServerReports()[1].getTotalRequestsCount() == 1);
+    std::istringstream databaseConfig(R"([
+        {"id":1,"type":"database","processing_speed":2,"waiting_queue_limit":0,"capacity":1,"access_time":0.25}
+    ])");
+    const auto databaseServers = fileLoading::loadServersFromFile(databaseConfig);
+    Simulation database(databaseServers, {Request(900, 0.0, 2.0)}, 2.0,
+        std::make_unique<RoundRobinStrategy>());
+    const auto arrival = database.step();
+    assert(arrival == Simulation::StepResult::EventProcessed);
+    Simulation clonedDatabase(database);
+    const auto completion = clonedDatabase.step();
+    assert(completion == Simulation::StepResult::EventProcessed);
+    const auto databaseReport = clonedDatabase.collectReport();
+    assert(databaseReport.getCompletedRequestsCount() == 1);
+    assert(databaseReport.averageResponseTime() == 1.25);
+    assert(database.collectReport().getCompletedRequestsCount() == 0);
+
+    std::istringstream mixedConfig(R"([
+        {"id":1,"type":"network","processing_speed":2,"waiting_queue_limit":0,"capacity":1,"bandwidth_bytes_per_second":1000000},
+        {"id":2,"processing_speed":2,"waiting_queue_limit":0,"capacity":1},
+        {"id":3,"type":"network","processing_speed":2,"waiting_queue_limit":0,"capacity":1,"bandwidth_bytes_per_second":500000}
+    ])");
+    std::istringstream transferInput(R"([
+        {"id":901,"arrival_time":0,"work_units":2,"transfer_bytes":500000}
+    ])");
+    const auto mixedServers = fileLoading::loadServersFromFile(mixedConfig);
+    const auto transferRequests = fileLoading::loadRequestsFromFile(transferInput);
+    Simulation network(mixedServers, transferRequests, 2.0, std::make_unique<RoundRobinStrategy>());
+    while (network.step() == Simulation::StepResult::EventProcessed) {}
+    const auto networkReport = network.collectReport();
+    assert(networkReport.getCompletedRequestsCount() == 1);
+    assert(networkReport.averageResponseTime() == 1.5);
+
+    std::ostringstream networkState;
+    networkState << network;
+    std::ostringstream expectedBandwidth;
+    expectedBandwidth << "Total configured network bandwidth: " << 1500000.0 << " bytes/s";
+    assert(networkState.str().find(expectedBandwidth.str()) != std::string::npos);
+    assert(networkState.str().find("Type: network | Bandwidth: ") != std::string::npos);
+    assert(networkState.str().find("Type: compute") != std::string::npos);
 }

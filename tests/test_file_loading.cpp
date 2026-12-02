@@ -56,16 +56,16 @@ void testFileLoading()
     ])");
     const auto servers = fileLoading::loadServersFromFile(serversInput);
     assert(servers.size() == 2);
-    assert(servers[0].getId() == 7);
-    assert(servers[0].getProcessingSpeed() == 2.5f);
-    assert(servers[0].getWaitingQueueLimit() == 0);
-    assert(servers[0].getCapacity() == 3);
-    assert(servers[0].getActiveQueueSize() == 0);
-    assert(servers[0].getWaitingQueueSize() == 0);
-    assert(servers[1].getId() == 9);
-    assert(servers[1].getProcessingSpeed() == 1.0f);
-    assert(servers[1].getWaitingQueueLimit() == 4);
-    assert(servers[1].getCapacity() == 1);
+    assert(servers[0]->getId() == 7);
+    assert(servers[0]->getProcessingSpeed() == 2.5f);
+    assert(servers[0]->getWaitingQueueLimit() == 0);
+    assert(servers[0]->getCapacity() == 3);
+    assert(servers[0]->getActiveQueueSize() == 0);
+    assert(servers[0]->getWaitingQueueSize() == 0);
+    assert(servers[1]->getId() == 9);
+    assert(servers[1]->getProcessingSpeed() == 1.0f);
+    assert(servers[1]->getWaitingQueueLimit() == 4);
+    assert(servers[1]->getCapacity() == 1);
 
     std::istringstream requestsInput(R"([
         {"id":8,"arrival_time":0,"work_units":0.25},

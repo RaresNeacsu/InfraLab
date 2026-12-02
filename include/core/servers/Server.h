@@ -1,6 +1,7 @@
 #ifndef SERVER_H
 #define SERVER_H
 #include <queue>
+#include <memory>
 #include "core/Request.h"
 #include <ostream>
 #include <vector>
@@ -9,11 +10,13 @@ class Server{
         void removeWaitingRequestQueue();
         void removeRequestActive();
         void addRequestActive(Request waitingRequest,double currentTime);
+        double scheduledFinishTime(const Request& request) const;
         static void showRequests(std::ostream& os, const std::queue<Request>& queue);
     public: 
         Server(int id, double processingSpeed, int waitingQueueLimit, int capacity);
         Server(const Server& other);
-        ~Server() = default;
+        virtual ~Server() = default;
+        virtual std::unique_ptr<Server> clone() const = 0;
         int getId() const { return id; }
         int getCapacity() const { return capacity; }
         double getProcessingSpeed() const { return processingSpeed; }
@@ -35,7 +38,10 @@ class Server{
         void collectCompletedRequests(std::vector<Request>& completedQueue) const;
         void collectRejectedRequests(std::vector<Request>& rejectedQueue) const;
         void collectServerStatistics(int& completedCount, int& rejectedCount, int& totalCount, int& queuePeak) const;
+    protected:
+        virtual double calculateProcessingTime(const Request& request) const = 0;
     private:
+        virtual void printDetails(std::ostream& os) const = 0;
         int id;
         double processingSpeed; //workunits per second
         int waitingQueueLimit; //maximum number of requests that can be in wait simultaneously

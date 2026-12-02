@@ -1,3 +1,6 @@
+#include "core/servers/ComputeServer.h"
+#include "core/servers/DatabaseServer.h"
+#include "core/servers/NetworkServer.h"
 #include <fstream>
 #include <limits>
 #include <cmath>
@@ -5,7 +8,7 @@
 #include <stdexcept>
 #include <unordered_set>
 #include "io/file_loading.h"
-#include "core/Server.h"
+#include "core/servers/Server.h"
 #include "core/Request.h"
 #include "errors/FileError.h"
 #include "errors/ConfigurationError.h"
@@ -57,24 +60,35 @@ std::ofstream fileLoading::saveToFile(const std::string& filename){
     return file;
 }
 
-std::vector<Server> fileLoading::loadServersFromFile(std::istream &file) try {
+std::vector<std::unique_ptr<Server>> fileLoading::loadServersFromFile(std::istream &file) try {
     nlohmann::json data;
     file >> data;
     if (!data.is_array()) {
         throw ConfigurationError("Server data must be a JSON array.");
     }
 
-    std::vector<Server> servers;
+    std::vector<std::unique_ptr<Server>> servers;
     std::unordered_set<int> serverIds;
     for (const auto& item : data) {
         const int id = readInteger(item, "id");
         if (!serverIds.insert(id).second) {
             throw ConfigurationError("Duplicate server ID: " + std::to_string(id));
         }
-        servers.emplace_back(id,
-                             readNumber(item, "processing_speed"),
-                             readInteger(item, "waiting_queue_limit"),
-                             readInteger(item, "capacity"));
+        const double speed = readNumber(item, "processing_speed");
+        const int queueLimit = readInteger(item, "waiting_queue_limit");
+        const int capacity = readInteger(item, "capacity");
+        const auto type = item.value("type", std::string("compute"));
+        if (type == "compute") {
+            servers.push_back(std::make_unique<ComputeServer>(id, speed, queueLimit, capacity));
+        } else if (type == "database") {
+            servers.push_back(std::make_unique<DatabaseServer>(
+                id, speed, queueLimit, capacity, readNumber(item, "access_time")));
+        } else if (type == "network") {
+            servers.push_back(std::make_unique<NetworkServer>(
+                id, speed, queueLimit, capacity, readNumber(item, "bandwidth_bytes_per_second")));
+        } else {
+            throw ConfigurationError("Unknown server type: " + type);
+        }
     }
     return servers;
 } catch (const nlohmann::json::exception& error) {
@@ -97,7 +111,8 @@ std::vector<Request> fileLoading::loadRequestsFromFile(std::istream &file) try {
         }
         requests.emplace_back(id,
                               readNumber(item, "arrival_time"),
-                              readNumber(item, "work_units"));
+                              readNumber(item, "work_units"),
+                              item.contains("transfer_bytes") ? readNumber(item, "transfer_bytes") : 0.0);
     }
     return requests;
 } catch (const nlohmann::json::exception& error) {

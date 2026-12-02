@@ -11,7 +11,7 @@ public:
         COMPLETED,
         REJECTED
     };
-    Request(int id, double arrivalTime, double workUnit);
+    Request(int id, double arrivalTime, double workUnit, double transferBytes = 0.0);
     void start(double requestStartTime);
     void complete(double requestFinishTime);
     void reject();
@@ -19,6 +19,7 @@ public:
     double responseTime() const;
     int getId() const { return id; }
     double getWorkUnit() const { return workUnit; }
+    double getTransferBytes() const { return transferBytes; }
     Request::State getState() const { return state; }
     double getStartTime() const { return startTime; }
     double getArrivalTime() const { return arrivalTime; }
@@ -29,6 +30,7 @@ private:
     int id;
     double arrivalTime;
     double workUnit;
+    double transferBytes;
     State state;
     double startTime=-1.0f;
     double finishTime=-1.0f;

@@ -2,7 +2,7 @@
 #include "errors/RequestStateError.h"
 #include "errors/ConfigurationError.h"
 #include "errors/SimulationTimeError.h"
-#include "core/Server.h"
+#include "core/servers/Server.h"
 #include <stdexcept>
 #include <cmath>
 #include <utility>
@@ -11,17 +11,15 @@
 #include <limits>
 #include <algorithm>
 
-namespace {
-double scheduledFinishTime(const Request& request, double processingSpeed)
+double Server::scheduledFinishTime(const Request& request) const
 {
-    const double duration = request.getWorkUnit() / processingSpeed;
+    const double duration = calculateProcessingTime(request);
     const double finish = request.getStartTime() + duration;
     if (!std::isfinite(duration) || duration <= 0.0 ||
         !std::isfinite(finish) || finish <= request.getStartTime()) {
         throw SimulationTimeError("Request processing time cannot be represented accurately.");
     }
     return finish;
-}
 }
 
 
@@ -118,7 +116,7 @@ void Server::addRequestActive(Request activeRequest, double currentTime)
     if (static_cast<int>(activeRequests.size()) < capacity && activeRequest.getState() == Request::State::PENDING)
     {
         activeRequest.start(currentTime);
-        scheduledFinishTime(activeRequest, processingSpeed);
+        scheduledFinishTime(activeRequest);
         activeRequests.push(activeRequest);
     }
     else
@@ -161,7 +159,7 @@ void Server::completeActiveRequest(double currentTime)
         while(!activeRequests.empty())
         {
             Request& activeRequest = activeRequests.front();
-            const double finishTime = scheduledFinishTime(activeRequest, processingSpeed);
+            const double finishTime = scheduledFinishTime(activeRequest);
             if(currentTime >= finishTime)
             {
                 activeRequest.complete(finishTime);
@@ -190,7 +188,7 @@ double Server::nextCompletionTime() const
     while(!tempQueue.empty())
     {
         const Request& activeRequest = tempQueue.front();
-        const double finishTime = scheduledFinishTime(activeRequest, processingSpeed);
+        const double finishTime = scheduledFinishTime(activeRequest);
         if(finishTime < nextCompletion)
         {
             nextCompletion = finishTime;
@@ -270,6 +268,7 @@ std::ostream& operator<<(std::ostream& os, const Server& server)
 {
     os << "Server ID: " << server.getId() << " | ";
     os << "Processing Speed: " << server.getProcessingSpeed() << " workunits/sec per request\n";
+    server.printDetails(os);
     os << "Waiting ("<<server.getWaitingQueueSize()<<"/"<<server.getWaitingQueueLimit()<<")\n";
     server.showRequests(os, server.waitingRequests);
     os << "Active ("<<server.getActiveQueueSize()<<"/"<<server.getCapacity()<<")\n";

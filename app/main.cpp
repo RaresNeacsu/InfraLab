@@ -5,6 +5,7 @@
 #include "routing/LeastLoadedStrategy.h"
 #include "routing/FastestServerStrategy.h"
 #include <memory>
+#include <optional>
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -19,58 +20,86 @@ int main(int argc, char** argv) {
             std::cerr << "Usage: oop_main --compare serversA.json serversB.json [requests.json]\n";
             return 1;
         }
-        return compareConfigurations(argv[2], argv[3], argc == 5 ? argv[4] : "assets/custom/requests_normal.json");
+        return compareConfigurations(argv[2], argv[3], argc == 5 ? argv[4] : fileLoading::getDefaultRequestsPath());
     }
+    if (argc > 3) {
+        std::cerr << "InfraLab error: Usage: oop_main [requests.json] [round-robin|least-loaded|fastest]\n";
+        return 1;
+    }
+
+    const std::string strategyName = argc == 3 ? argv[2] : "round-robin";
+    std::unique_ptr<RoutingStrategy> strategy;
+    std::vector<std::unique_ptr<Server>> servers;
+    std::vector<Request> requests;
     try {
-        if (argc > 3) {
-            throw ConfigurationError("Usage: oop_main [requests.json] [round-robin|least-loaded|fastest]");
-        }
-        const std::string strategyName = argc == 3 ? argv[2] : "round-robin";
-        std::unique_ptr<RoutingStrategy> strategy;
         if (strategyName == "round-robin") strategy = std::make_unique<RoundRobinStrategy>();
         else if (strategyName == "least-loaded") strategy = std::make_unique<LeastLoadedStrategy>();
         else if (strategyName == "fastest") strategy = std::make_unique<FastestServerStrategy>();
         else throw ConfigurationError("Unknown strategy: " + strategyName);
         std::ifstream serversFile = fileLoading::loadFromFile("assets/custom/servers.json");
-        std::ifstream requestsFile = fileLoading::loadFromFile(argc > 1 ? argv[1] : "assets/custom/requests_normal.json");
+        std::ifstream requestsFile = fileLoading::loadFromFile(argc > 1 ? argv[1] : fileLoading::getDefaultRequestsPath());
 
-        std::vector<Server> servers = fileLoading::loadServersFromFile(serversFile);
-        std::vector<Request> requests = fileLoading::loadRequestsFromFile(requestsFile);
+        servers = fileLoading::loadServersFromFile(serversFile);
+        requests = fileLoading::loadRequestsFromFile(requestsFile);
+    } catch (const FileError& e) {
+        std::cerr << "File error: " << e.what() << '\n';
+        return 1;
+    } catch (const InfraLabError& e) {
+        std::cerr << "InfraLab error: " << e.what() << '\n';
+        return 1;
+    } catch (const std::exception& e) {
+        std::cerr << "Error loading simulation: " << e.what() << '\n';
+        return 1;
+    }
 
-        std::cout << "InfraLab - Infrastructure Simulation\n====================================\n\nLoaded " << servers.size() << " servers and " << requests.size() << " requests." << std::endl;
+    std::cout << "InfraLab - Infrastructure Simulation\n====================================\n\nLoaded " << servers.size() << " servers and " << requests.size() << " requests." << std::endl;
 
-        std::cout << "\nServers:" << std::endl;
-        for (const auto& server : servers) {
-            std::cout << server << std::endl;
-        }
-        std::cout << "\nRequests:" << std::endl;
-        for (const auto& request : requests) {
-            std::cout << request << std::endl;
-        }
+    std::cout << "\nServers:" << std::endl;
+    for (const auto& server : servers) {
+        std::cout << *server << std::endl;
+    }
+    std::cout << "\nRequests:" << std::endl;
+    for (const auto& request : requests) {
+        std::cout << request << std::endl;
+    }
 
-        std::cout << "\nInput time limit for the simulation (in seconds): ";
-        float timeLimit;
-        if(!(std::cin >> timeLimit)){
-            throw ConfigurationError("Invalid input for time limit. Please enter a valid number.");
-        }
+    std::cout << "\nInput time limit for the simulation (in seconds): ";
+    float timeLimit = 0.0f;
+    if(!(std::cin >> timeLimit)){
+        std::cerr << "InfraLab error: Invalid input for time limit. Please enter a valid number.\n";
+        return 1;
+    }
 
 
-        std::cout << "\n\nRunning simulation (time limit: " << timeLimit << " s)...\n";
+    std::cout << "\n\nRunning simulation (time limit: " << timeLimit << " s)...\n";
+
+    std::optional<SimulationReport> simulationReport;
+    Simulation::StepResult result;
+    try {
         Simulation simulation(servers, requests, timeLimit, std::move(strategy));
 
-        Simulation::StepResult result;
         do {
             result = simulation.step();
-            std::cout<<std::endl<<simulation<<std::endl; 
+            std::cout<<std::endl<<simulation<<std::endl;
         } while (result == Simulation::StepResult::EventProcessed);
 
-        if(result == Simulation::StepResult::TimeLimitReached) {
-            std::cout << "Simulation stopped due to time limit." << std::endl;
-        } else if(result == Simulation::StepResult::Completed) {
-            std::cout << "Simulation completed all events." << std::endl;
-        }
-        SimulationReport report = simulation.collectReport();
+        simulationReport.emplace(simulation.collectReport());
+    } catch (const InfraLabError& e) {
+        std::cerr << "InfraLab error: " << e.what() << '\n';
+        return 1;
+    } catch (const std::exception& e) {
+        std::cerr << "Error running simulation: " << e.what() << '\n';
+        return 1;
+    }
 
+    if(result == Simulation::StepResult::TimeLimitReached) {
+        std::cout << "Simulation stopped due to time limit." << std::endl;
+    } else if(result == Simulation::StepResult::Completed) {
+        std::cout << "Simulation completed all events." << std::endl;
+    }
+
+    const auto& report = *simulationReport;
+    try {
         std::ofstream reportFile = fileLoading::saveToFile("assets/simulation_report.txt");
         if (!reportFile) {
             throw FileError("Failed to create simulation report file.");

@@ -1,3 +1,4 @@
+#include "server_fixtures.h"
 #include "errors/ConfigurationError.h"
 #include "routing/RoundRobinStrategy.h"
 #include <memory>
@@ -9,7 +10,7 @@
 #include "reports/ComparisonReport.h"
 #include "core/Simulation.h"
 
-static SimulationReport runScenario(const std::vector<Server>& servers, const std::vector<Request>& requests, double limit)
+static SimulationReport runScenario(const std::vector<std::unique_ptr<Server>>& servers, const std::vector<Request>& requests, double limit)
 {
     Simulation simulation(servers, requests, limit, std::make_unique<RoundRobinStrategy>());
     for (int step = 0; step < 30; ++step) {
@@ -84,8 +85,8 @@ void testComparisonReport()
 
     std::vector<Request> traffic;
     for (int id = 10; id < 16; ++id) traffic.emplace_back(id, 0.0, 1.0);
-    const auto baseline = runScenario({Server(1, 1.0, 1, 1)}, traffic, 1.5);
-    const auto expanded = runScenario({Server(1, 1.0, 1, 1), Server(2, 1.0, 1, 1)}, traffic, 1.5);
+    const auto baseline = runScenario(makeServers({ComputeServer(1, 1.0, 1, 1)}), traffic, 1.5);
+    const auto expanded = runScenario(makeServers({ComputeServer(1, 1.0, 1, 1), ComputeServer(2, 1.0, 1, 1)}), traffic, 1.5);
     const ComparisonReport measured(baseline, expanded, traffic.size(), 1.5);
     assert(measured.compare() == ComparisonReport::Outcome::SecondBetter);
     assert(baseline.getCompletedRequestsCount() == 1);
@@ -93,7 +94,7 @@ void testComparisonReport()
     assert(expanded.getCompletedRequestsCount() == 2);
     assert(expanded.getRejectedRequestsCount() == 2);
     for (const auto& request : traffic) assert(request.getState() == Request::State::PENDING);
-    const auto sameBaseline = runScenario({Server(1, 1.0, 1, 1)}, traffic, 1.5);
+    const auto sameBaseline = runScenario(makeServers({ComputeServer(1, 1.0, 1, 1)}), traffic, 1.5);
     const ComparisonReport repeated(baseline, sameBaseline, traffic.size(), 1.5);
     assert(repeated.compare() == ComparisonReport::Outcome::EqualCounts);
 }

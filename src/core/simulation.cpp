@@ -1,6 +1,7 @@
 #include "errors/ConfigurationError.h"
 #include "core/Simulation.h"
-#include "core/Server.h"
+#include "core/servers/Server.h"
+#include "core/servers/NetworkServer.h"
 #include "reports/SimulationReport.h"
 #include "reports/ServerStats.h"
 #include <stdexcept>
@@ -9,8 +10,8 @@
 #include <utility>
 #include <unordered_set>
 
-Simulation::Simulation(const std::vector<Server> &servers, const std::vector<Request> &incomingRequests, double maximumTime, std::unique_ptr<RoutingStrategy> strategy)
-    : servers(servers), incomingRequests(incomingRequests), maximumTime(maximumTime), routingStrategy(std::move(strategy))
+Simulation::Simulation(const std::vector<std::unique_ptr<Server>> &servers, const std::vector<Request> &incomingRequests, double maximumTime, std::unique_ptr<RoutingStrategy> strategy)
+    : incomingRequests(incomingRequests), maximumTime(maximumTime), routingStrategy(std::move(strategy))
 {
     if (servers.empty())
     {
@@ -22,9 +23,16 @@ Simulation::Simulation(const std::vector<Server> &servers, const std::vector<Req
     }
     std::unordered_set<int> serverIds;
     for (const auto& server : servers) {
-        if (!serverIds.insert(server.getId()).second) {
+        if (!server) {
+            throw ConfigurationError("Server cannot be null.");
+        }
+        if (!serverIds.insert(server->getId()).second) {
             throw ConfigurationError("Server IDs must be unique.");
         }
+    }
+    this->servers.reserve(servers.size());
+    for (const auto& server : servers) {
+        this->servers.push_back(server->clone());
     }
     std::unordered_set<int> requestIds;
     for (std::size_t i = 0; i < incomingRequests.size(); ++i) {
@@ -45,11 +53,15 @@ Simulation::Simulation(const std::vector<Server> &servers, const std::vector<Req
 }
 
 Simulation::Simulation(const Simulation& other)
-    : servers(other.servers), incomingRequests(other.incomingRequests),
+    : incomingRequests(other.incomingRequests),
       globallyRejectedRequests(other.globallyRejectedRequests), nextArrivalIndex(other.nextArrivalIndex),
       currentTime(other.currentTime), maximumTime(other.maximumTime),
       routingStrategy(other.routingStrategy->clone())
 {
+    servers.reserve(other.servers.size());
+    for (const auto& server : other.servers) {
+        servers.push_back(server->clone());
+    }
 }
 
 void Simulation::swap(Simulation& other) noexcept
@@ -80,7 +92,7 @@ double Simulation::nextEventTime() const
     }
     for (const auto &server : servers)
     {
-        double serverNextCompletionTime = server.nextCompletionTime();
+        double serverNextCompletionTime = server->nextCompletionTime();
         if (serverNextCompletionTime < earliestEventTime)
         {
             earliestEventTime = serverNextCompletionTime;
@@ -104,18 +116,18 @@ Simulation::StepResult Simulation::step()
     currentTime = nextTime;
     for(auto& server : servers)
     {
-        server.completeActiveRequest(currentTime);
+        server->completeActiveRequest(currentTime);
     }
     for (auto& server : servers)
     {
-        server.waitingQueueToActive(currentTime);
+        server->waitingQueueToActive(currentTime);
     }
     while (nextArrivalIndex < incomingRequests.size() && incomingRequests[nextArrivalIndex].getArrivalTime() <= currentTime)
     {
         const auto selectedServer = routingStrategy->chooseServer(servers);
         if (selectedServer)
         {
-            servers[*selectedServer].submitRequest(incomingRequests[nextArrivalIndex], currentTime);
+            servers[*selectedServer]->submitRequest(incomingRequests[nextArrivalIndex], currentTime);
         }
         else
         {
@@ -138,16 +150,16 @@ SimulationReport Simulation::collectReport() const
     {
         std::vector<Request> completedLocalRequests;
         std::vector<Request> rejectedLocalRequests;
-        server.collectCompletedRequests(completedLocalRequests);
-        server.collectRejectedRequests(rejectedLocalRequests);
+        server->collectCompletedRequests(completedLocalRequests);
+        server->collectRejectedRequests(rejectedLocalRequests);
         rejectedRequests.insert(rejectedRequests.end(), rejectedLocalRequests.begin(), rejectedLocalRequests.end());
         completedRequests.insert(completedRequests.end(), completedLocalRequests.begin(), completedLocalRequests.end());
         int completedCount = 0;
         int rejectedCount = 0;
         int totalCount = 0;
         int maxQueueSize = 0;
-        server.collectServerStatistics(completedCount, rejectedCount, totalCount, maxQueueSize);
-        serverReports.emplace_back(server.getId(), completedCount, rejectedCount, totalCount, maxQueueSize);
+        server->collectServerStatistics(completedCount, rejectedCount, totalCount, maxQueueSize);
+        serverReports.emplace_back(server->getId(), completedCount, rejectedCount, totalCount, maxQueueSize);
         serverReports.back().calculateTimeStatistics(completedLocalRequests);
     }
     return SimulationReport(completedRequests, rejectedRequests, serverReports);
@@ -166,9 +178,18 @@ std::ostream& operator<<(std::ostream& os, const Simulation& simulation)
         os << "  " << request << "\n";
     }
     os << "\nServers:\n";
+    double totalNetworkBandwidth = 0.0;
     for (const auto& server : simulation.servers)
     {
-        os << server << "\n";
+        os << *server << "\n";
+        if (const auto* networkServer = dynamic_cast<const NetworkServer*>(server.get()))
+        {
+            totalNetworkBandwidth += networkServer->getBandwidthBytesPerSecond();
+        }
+    }
+    if (totalNetworkBandwidth > 0.0)
+    {
+        os << "Total configured network bandwidth: " << totalNetworkBandwidth << " bytes/s\n";
     }
     return os;
 }

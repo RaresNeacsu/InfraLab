@@ -9,7 +9,7 @@
 #include "core/Simulation.h"
 #include "io/file_loading.h"
 
-static SimulationReport runConfiguration(const std::vector<Server>& servers, const std::vector<Request>& requests, double timeLimit, const char* label)
+static SimulationReport runConfiguration(const std::vector<std::unique_ptr<Server>>& servers, const std::vector<Request>& requests, double timeLimit, const char* label)
 {
     std::cout << "\nRunning configuration " << label << '\n';
     Simulation simulation(servers, requests, timeLimit, std::make_unique<RoundRobinStrategy>());
