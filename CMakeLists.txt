@@ -96,6 +96,15 @@ target_sources(${MAIN_LIBRARY_NAME}
 # NOTE: RUN_SANITIZERS is optional, if it's not present it will default to true
 set_compiler_flags(RUN_SANITIZERS ${USE_ASAN} TARGET_NAMES ${MAIN_EXECUTABLE_NAME} ${MAIN_LIBRARY_NAME})
 
+find_package(Threads REQUIRED)
+add_executable(infralab_benchmark experiments/http_calibration/benchmark.cpp)
+target_include_directories(infralab_benchmark SYSTEM PRIVATE ${EXT_PRIVATE_DIR})
+target_link_libraries(infralab_benchmark PRIVATE ${MAIN_LIBRARY_NAME} Threads::Threads)
+if(WIN32)
+    target_link_libraries(infralab_benchmark PRIVATE ws2_32)
+endif()
+set_compiler_flags(RUN_SANITIZERS ${USE_ASAN} TARGET_NAMES infralab_benchmark)
+
 ###############################################################################
 
 # Configure includes

@@ -1,14 +1,12 @@
 # InfraLab
 
-InfraLab is a standalone cloud infrastructure simulator built in C++. 
-It models how incoming requests are distributed across servers, queued, and processed according to available capacity. 
-Infrastructure and traffic scenarios are defined in configuration files. 
-Simulation reports provide waiting times, response times, and completed request counts, helping users identify bottlenecks and compare server configurations.
+InfraLab simulates request routing, queues, and processing on configurable servers.
+Use it to compare routing strategies, test capacity, or measure how closely the
+simulation matches a local HTTP service.
 
-## Building
+## Quick start
 
-You need CMake 3.28 or newer and a compiler with C++23 support.
-From the project root, configure, build, and run the tests:
+Requires CMake 3.28+ and a C++23 compiler. Run from the repository root:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
@@ -16,52 +14,78 @@ cmake --build build --config Debug --parallel 6
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-After changing the code, repeat the build and test commands.
-The run commands below use the executable path for Linux with a single-config generator.
+The commands below assume a single-config build. For a multi-config build,
+look for the executables in `build/Debug/` and use the `.exe` suffix on Windows.
 
-## Running scenarios
-
-After building, run from the project root:
+### Run a simulation
 
 ```sh
-./build/oop_main                                  # normal: 12 requests
-./build/oop_main assets/custom/requests_burst.json       # burst: 19 requests
-./build/oop_main assets/custom/requests_overload.json    # overload: 32 requests
-./build/oop_main assets/custom/requests_overload.json least-loaded
+./build/oop_main
+./build/oop_main assets/custom/requests_burst.json least-loaded
 ./build/oop_main assets/custom/requests_overload.json fastest
 ```
 
-Servers are loaded from `assets/custom/servers.json`. Enter a time limit, for example `10` seconds.
-Simulation states appear in the terminal, and the report is saved to `assets/simulation_report.txt`.
-Paths are relative to the directory where you run the program.
+Enter a time limit in seconds. The default routing is `round-robin`.
+Servers come from `assets/custom/servers.json`, and the default traffic is
+`assets/custom/requests_normal.json`. The terminal shows intermediate states.
+The final report is saved to `assets/simulation_report.txt`.
 
-The report includes all results so far. Collecting results keeps the history and replaces
-the supplied vector with the current results. Timing statistics cover completed requests only;
-without completions, they show `N/A`. Percentages use the total assigned to each server.
-
-Choose `round-robin`, `least-loaded`, or `fastest` after the traffic file. The default is
-round robin. Routing skips full servers; a rejection is counted globally when all are full.
-
-## Comparing configurations
-
-A sample of real Azure function invocations and experimental worker configurations
-is available in [assets/azure_2021](assets/azure_2021/README.md).
-
-Compare the original configuration with one that has an extra server, using the same
-traffic and time limit:
+### Compare two server configurations
 
 ```sh
-./build/oop_main --compare assets/custom/servers.json assets/custom/servers_expanded.json assets/custom/requests_overload.json
+./build/oop_main --compare assets/custom/server_types/servers_mixed.json \
+  assets/custom/server_types/servers_upgraded.json assets/custom/server_types/requests.json
+
+./build/oop_main --compare assets/azure_2021/servers_4_workers.json \
+  assets/azure_2021/servers_8_workers.json assets/azure_2021/requests.json
 ```
 
-Enter the time limit once. Both simulations show their states in the terminal.
-The comparison and full reports are saved to `assets/comparison_report.txt`.
-Without the last argument, the normal traffic dataset is used.
+Enter one time limit for both runs. Both use round robin and the same traffic.
+The report is saved to `assets/comparison_report.txt`. Omit the traffic path to
+use the normal dataset. See the [Azure trace notes](assets/azure_2021/README.md)
+for how invocation times and durations are converted.
 
-A configuration is considered better when it completes at least as many requests and rejects
-no more, with at least one improvement. Otherwise, the result is a tie or a trade-off.
-Average times are shown separately and cover completed requests only.
-Server costs are not included.
+### Validate the model with real HTTP
+
+```sh
+cmake --build build --config Debug --target infralab_benchmark
+./build/infralab_benchmark 45 3
+```
+
+The arguments are requests per scenario (20–500, default 120) and repetitions
+(1–30, default 3). The C++ benchmark opens a temporary port on `127.0.0.1`,
+calibrates a CPU workload at low traffic, and then sends real HTTP requests at
+three rates. One worker serves requests in arrival order, with up to eight
+waiting and HTTP 503 for excess arrivals.
+
+InfraLab replays the observed arrival times with the median service time. The
+table compares completed requests per second, rejection rate, p50, p95, and
+peak queue size. Latency is measured at the service from admission to
+completion. The measured values depend on the machine and build type.
+
+### Server types, retries, and reports
+
+- `compute` uses work units and processing speed. It is the default server type.
+- `database` adds `access_time` in seconds.
+- `network` adds transfer time using `bandwidth_bytes_per_second` and the
+  request's optional `transfer_bytes`.
+- Response p50/p95 cover completed operations and include any retry delay.
+
+### Enable retries
+
+```sh
+./build/oop_main assets/custom/server_types/requests_retry.json --retry
+./build/oop_main --compare assets/custom/server_types/servers_mixed.json \
+  assets/custom/server_types/servers_upgraded.json assets/custom/server_types/requests_retry.json --retry
+```
+
+With `--retry`, a request with `"max_retries": 2, "retry_delay": 0.1` can
+be attempted up to three times, with a 0.1-second delay after each rejection.
+A retry is scheduled only when routing finds all eligible servers full.
+Requests without a retry budget, or runs without the flag, reject immediately
+when all servers are full. A retry pending at the simulation time limit counts
+as unfinished. Reports count rejected attempts separately from permanently
+rejected operations.
 
 ### Folosiți template-ul corespunzător grupei voastre!
 
@@ -165,103 +189,23 @@ Procentul C++ trebuie reverificat fără teste și cod extern.
 - [ ] tag de `git` pe commit cu **toate bifele**: de exemplu `v0.3` sau `v1.0`
 - [ ] code review #3 2 proiecte
 
-## Instrucțiuni de compilare
+## Instalare și diagnosticare
 
-Proiectul este configurat cu CMake.
-
-Instrucțiuni pentru terminal:
-
-1. Pasul de configurare
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-# sau ./scripts/cmake.sh configure
-```
-
-Sau pe Windows cu GCC folosind Git Bash:
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -G Ninja
-# sau ./scripts/cmake.sh configure -g Ninja
-```
-
-Pentru a configura cu ASan, avem opțiunea `-DUSE_ASAN=ON` (nu merge pe Windows cu GCC):
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DUSE_ASAN=ON
-# sau ./scripts/cmake.sh configure -e "-DUSE_ASAN=ON"
-```
-
-
-La acest pas putem cere să generăm fișiere de proiect pentru diverse medii de lucru.
-
-
-2. Pasul de compilare
-```sh
-cmake --build build --config Debug --parallel 6
-# sau ./scripts/cmake.sh build
-```
-
-Cu opțiunea `parallel` specificăm numărul de fișiere compilate în paralel.
-
-3. Pasul de testare
-```sh
-ctest --test-dir build -C Debug --output-on-failure
-# sau ./scripts/cmake.sh test
-```
-
-Testele sunt **condiție, nu punctaj**: CI verde include și testele. Nu se punctează nici numărul
-lor, nici acoperirea (coverage). Testați logica de domeniu din `src/`, prin interfața publică din
-`include/`, fără `std::cin` și fără căi absolute. Ce e greu de testat — UI complex, evenimente
-aleatoare, un server real — rămâne în `app/` și se verifică prin smoke tests și la demo.
-
-4. Pasul de instalare (opțional)
 ```sh
 cmake --install build --config Debug --prefix install_dir
-# sau ./scripts/cmake.sh install
-```
-
-Vezi și [`scripts/cmake.sh`](scripts/cmake.sh).
-
-Observație: folderele `build/` și `install_dir/` sunt adăugate în fișierul `.gitignore` deoarece
-conțin fișiere generate și nu ne ajută să le versionăm.
-
-## Instrucțiuni pentru a rula executabilul
-
-Există mai multe variante:
-
-1. Din directorul de build (implicit `build`). Executabilul se află la locația `./build/oop_main` după ce a fost rulat pasul de compilare al proiectului (`./scripts/cmake.sh build` - pasul 2 de mai sus).
-
-```sh
-./build/oop_main
-```
-
-2. Din directorul `install_dir`. Executabilul se află la locația `./install_dir/bin/oop_main` după ce a fost rulat pasul de instalare (`./scripts/cmake.sh install` - pasul 4 de mai sus).
-
-```sh
 ./install_dir/bin/oop_main
-```
-
-3. Rularea programului folosind Valgrind se poate face executând script-ul `./scripts/run_valgrind.sh` din rădăcina proiectului. Pe Windows acest script se poate rula folosind WSL (Windows Subsystem for Linux). Valgrind se poate rula în modul interactiv folosind: `RUN_INTERACTIVE=true ./scripts/run_valgrind.sh`
-
-Implicit, nu se rulează interactiv, iar datele pentru `std::cin` sunt preluate din fișierul `tastatura.txt`.
-
-```sh
-RUN_INTERACTIVE=true ./scripts/run_valgrind.sh
-# sau
 ./scripts/run_valgrind.sh
 ```
 
-Valgrind rulează și testele.
+Poți folosi și [scriptul CMake](scripts/cmake.sh). Pentru Ninja adaugă `-G Ninja`
+la configurare. Pentru ASan folosește un build separat cu `-DUSE_ASAN=ON`
+pe Linux, macOS sau Windows cu MSVC. Pentru Valgrind pe Windows folosește WSL.
+Setează `RUN_INTERACTIVE=true` pentru intrare interactivă în Valgrind. Altfel,
+scriptul citește din `tastatura.txt`.
 
-4. Pentru a rula executabilul folosind ASan, este nevoie ca la pasul de configurare (vezi mai sus) să fie activat acest sanitizer. Ar trebui să meargă pe macOS și Linux. Pentru Windows, ar merge doar cu MSVC (nerecomandat).
-
-Comanda este aceeași ca la pasul 1 sau 2. Nu merge combinat cu Valgrind.
-
-```sh
-./build/oop_main
-./build/oop_test
-# sau
-./install_dir/bin/oop_main
-./install_dir/bin/oop_test
-```
+Testele sunt obligatorii în CI. Testați logica din `src/` prin interfața din
+`include/`, cu date independente de căi absolute și de intrarea interactivă.
+Comportamentul serverului HTTP se poate verifica prin rularea benchmarkului.
 
 ## License
 
@@ -277,3 +221,10 @@ The [template repository](https://github.com/mcmarius/oop-template) itself is li
 - License: MIT
 - Link: https://github.com/nlohmann/json
 - Usage: parsing server and request configuration files.
+
+- Library name: cpp-httplib
+- Version: 0.69.0
+- License: MIT
+- Link: https://github.com/yhirose/cpp-httplib/tree/v0.69.0
+- Usage: local HTTP server and client for the calibration benchmark.
+- Vendored files: [header and license](ext/private/cpp-httplib).
