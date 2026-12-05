@@ -965,7 +965,8 @@ void testSimulation()
     assert(noRetryReport.rejectedAttemptCount() == 2);
 
     Simulation retrySimulation(retryServers, retryRequests, 4.0, std::make_unique<RoundRobinStrategy>(), true);
-    assert(retrySimulation.step() == Simulation::StepResult::EventProcessed);
+    const auto firstRetryEvent = retrySimulation.step();
+    assert(firstRetryEvent == Simulation::StepResult::EventProcessed);
     const auto pendingReport = retrySimulation.collectReport();
     assert(pendingReport.rejectedAttemptCount() == 2);
     assert(pendingReport.getRejectedRequestsCount() == 0);
@@ -982,8 +983,10 @@ void testSimulation()
     assert(retryReport.getRejectedRequests().front().getId() == 3);
 
     Simulation shortRetry(retryServers, retryRequests, 0.5, std::make_unique<RoundRobinStrategy>(), true);
-    assert(shortRetry.step() == Simulation::StepResult::EventProcessed);
-    assert(shortRetry.step() == Simulation::StepResult::TimeLimitReached);
+    const auto shortRetryEvent = shortRetry.step();
+    assert(shortRetryEvent == Simulation::StepResult::EventProcessed);
+    const auto shortRetryLimit = shortRetry.step();
+    assert(shortRetryLimit == Simulation::StepResult::TimeLimitReached);
     const auto shortReport = shortRetry.collectReport();
     assert(shortReport.getCompletedRequestsCount() == 0);
     assert(shortReport.getRejectedRequestsCount() == 0);
