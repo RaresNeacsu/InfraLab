@@ -28,6 +28,8 @@ static void writeSummary(std::ostream &os, const SimulationReport &report, std::
         os << "Average waiting: " << report.averageWaitingTime()
            << " s, Average response: " << report.averageResponseTime() << " s\n";
     }
+    report.writeResponsePercentiles(os);
+    os << "Rejected attempts: " << report.rejectedAttemptCount() << '\n';
 }
 
 ComparisonReport::ComparisonReport(const SimulationReport &first, const SimulationReport &second, std::size_t requestCount, double timeLimit)

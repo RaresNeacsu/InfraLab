@@ -9,25 +9,40 @@
 #include <iostream>
 #include <fstream>
 #include <string>
+#include <vector>
 #include "core/Simulation.h"
 #include "io/file_loading.h"
 
-int compareConfigurations(const std::string& firstPath, const std::string& secondPath, const std::string& requestsPath);
+int compareConfigurations(const std::string& firstPath, const std::string& secondPath,
+                          const std::string& requestsPath, bool retryEnabled);
 
 int main(int argc, char** argv) {
-    if (argc > 1 && std::string(argv[1]) == "--compare") {
-        if (argc != 4 && argc != 5) {
-            std::cerr << "Usage: oop_main --compare serversA.json serversB.json [requests.json]\n";
+    std::vector<std::string> arguments;
+    bool retryEnabled = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string argument = argv[i];
+        if (argument == "--retry") {
+            retryEnabled = true;
+        } else {
+            arguments.push_back(argument);
+        }
+    }
+
+    if (!arguments.empty() && arguments.front() == "--compare") {
+        if (arguments.size() < 3 || arguments.size() > 4) {
+            std::cerr << "Usage: oop_main --compare serversA.json serversB.json [requests.json] [--retry]\n";
             return 1;
         }
-        return compareConfigurations(argv[2], argv[3], argc == 5 ? argv[4] : fileLoading::getDefaultRequestsPath());
+        return compareConfigurations(arguments[1], arguments[2],
+                                     arguments.size() == 4 ? arguments[3] : fileLoading::getDefaultRequestsPath(),
+                                     retryEnabled);
     }
-    if (argc > 3) {
-        std::cerr << "InfraLab error: Usage: oop_main [requests.json] [round-robin|least-loaded|fastest]\n";
+    if (arguments.size() > 2) {
+        std::cerr << "Usage: oop_main [requests.json] [round-robin|least-loaded|fastest] [--retry]\n";
         return 1;
     }
 
-    const std::string strategyName = argc == 3 ? argv[2] : "round-robin";
+    const std::string strategyName = arguments.size() == 2 ? arguments[1] : "round-robin";
     std::unique_ptr<RoutingStrategy> strategy;
     std::vector<std::unique_ptr<Server>> servers;
     std::vector<Request> requests;
@@ -37,7 +52,7 @@ int main(int argc, char** argv) {
         else if (strategyName == "fastest") strategy = std::make_unique<FastestServerStrategy>();
         else throw ConfigurationError("Unknown strategy: " + strategyName);
         std::ifstream serversFile = fileLoading::loadFromFile("assets/custom/servers.json");
-        std::ifstream requestsFile = fileLoading::loadFromFile(argc > 1 ? argv[1] : fileLoading::getDefaultRequestsPath());
+        std::ifstream requestsFile = fileLoading::loadFromFile(arguments.empty() ? fileLoading::getDefaultRequestsPath() : arguments.front());
 
         servers = fileLoading::loadServersFromFile(serversFile);
         requests = fileLoading::loadRequestsFromFile(requestsFile);
@@ -76,7 +91,7 @@ int main(int argc, char** argv) {
     std::optional<SimulationReport> simulationReport;
     Simulation::StepResult result;
     try {
-        Simulation simulation(servers, requests, timeLimit, std::move(strategy));
+        Simulation simulation(servers, requests, timeLimit, std::move(strategy), retryEnabled);
 
         do {
             result = simulation.step();

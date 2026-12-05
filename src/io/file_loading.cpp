@@ -112,7 +112,9 @@ std::vector<Request> fileLoading::loadRequestsFromFile(std::istream &file) try {
         requests.emplace_back(id,
                               readNumber(item, "arrival_time"),
                               readNumber(item, "work_units"),
-                              item.contains("transfer_bytes") ? readNumber(item, "transfer_bytes") : 0.0);
+                              item.contains("transfer_bytes") ? readNumber(item, "transfer_bytes") : 0.0,
+                              item.contains("max_retries") ? readInteger(item, "max_retries") : 0,
+                              item.contains("retry_delay") ? readNumber(item, "retry_delay") : 0.0);
     }
     return requests;
 } catch (const nlohmann::json::exception& error) {

@@ -4,14 +4,16 @@
 #include "core/servers/NetworkServer.h"
 #include "reports/SimulationReport.h"
 #include "reports/ServerStats.h"
+#include <algorithm>
 #include <stdexcept>
 #include <cmath>
 #include <limits>
 #include <utility>
 #include <unordered_set>
 
-Simulation::Simulation(const std::vector<std::unique_ptr<Server>> &servers, const std::vector<Request> &incomingRequests, double maximumTime, std::unique_ptr<RoutingStrategy> strategy)
-    : incomingRequests(incomingRequests), maximumTime(maximumTime), routingStrategy(std::move(strategy))
+Simulation::Simulation(const std::vector<std::unique_ptr<Server>> &servers, const std::vector<Request> &incomingRequests, double maximumTime, std::unique_ptr<RoutingStrategy> strategy, bool retryEnabled)
+    : incomingRequests(incomingRequests), maximumTime(maximumTime),
+      retryEnabled(retryEnabled), routingStrategy(std::move(strategy))
 {
     if (servers.empty())
     {
@@ -54,8 +56,9 @@ Simulation::Simulation(const std::vector<std::unique_ptr<Server>> &servers, cons
 
 Simulation::Simulation(const Simulation& other)
     : incomingRequests(other.incomingRequests),
-      globallyRejectedRequests(other.globallyRejectedRequests), nextArrivalIndex(other.nextArrivalIndex),
-      currentTime(other.currentTime), maximumTime(other.maximumTime),
+      globallyRejectedRequests(other.globallyRejectedRequests), pendingRetries(other.pendingRetries),
+      retriedRejections(other.retriedRejections), nextArrivalIndex(other.nextArrivalIndex),
+      currentTime(other.currentTime), maximumTime(other.maximumTime), retryEnabled(other.retryEnabled),
       routingStrategy(other.routingStrategy->clone())
 {
     servers.reserve(other.servers.size());
@@ -70,9 +73,12 @@ void Simulation::swap(Simulation& other) noexcept
     swap(servers, other.servers);
     swap(incomingRequests, other.incomingRequests);
     swap(globallyRejectedRequests, other.globallyRejectedRequests);
+    swap(pendingRetries, other.pendingRetries);
+    swap(retriedRejections, other.retriedRejections);
     swap(nextArrivalIndex, other.nextArrivalIndex);
     swap(currentTime, other.currentTime);
     swap(maximumTime, other.maximumTime);
+    swap(retryEnabled, other.retryEnabled);
     swap(routingStrategy, other.routingStrategy);
 }
 
@@ -89,6 +95,10 @@ double Simulation::nextEventTime() const
     if (nextArrivalIndex < incomingRequests.size())
     {
         earliestEventTime = incomingRequests[nextArrivalIndex].getArrivalTime();
+    }
+    if (!pendingRetries.empty())
+    {
+        earliestEventTime = std::min(earliestEventTime, pendingRetries.begin()->first);
     }
     for (const auto &server : servers)
     {
@@ -124,21 +134,44 @@ Simulation::StepResult Simulation::step()
     }
     while (nextArrivalIndex < incomingRequests.size() && incomingRequests[nextArrivalIndex].getArrivalTime() <= currentTime)
     {
-        const auto selectedServer = routingStrategy->chooseServer(servers);
-        if (selectedServer)
-        {
-            servers[*selectedServer]->submitRequest(incomingRequests[nextArrivalIndex], currentTime);
-        }
-        else
-        {
-            Request rejected = incomingRequests[nextArrivalIndex];
-            rejected.reject();
-            globallyRejectedRequests.push_back(rejected);
-        }
-        nextArrivalIndex++;
+        routeAttempt({nextArrivalIndex, incomingRequests[nextArrivalIndex].maxRetries});
+        ++nextArrivalIndex;
+    }
+    while (!pendingRetries.empty() && pendingRetries.begin()->first <= currentTime)
+    {
+        const auto retry = pendingRetries.begin();
+        routeAttempt(retry->second);
+        pendingRetries.erase(retry);
     }
     return StepResult::EventProcessed;
 
+}
+
+void Simulation::routeAttempt(Attempt attempt)
+{
+    const auto& request = incomingRequests[attempt.requestIndex];
+    const auto selectedServer = routingStrategy->chooseServer(servers);
+    if (selectedServer)
+    {
+        Request accepted = request;
+        accepted.attemptArrivalTime = currentTime;
+        servers[*selectedServer]->submitRequest(accepted, currentTime);
+        return;
+    }
+    if (retryEnabled && attempt.retriesRemaining > 0)
+    {
+        const double retryTime = currentTime + request.retryDelay;
+        if (!std::isfinite(retryTime) || retryTime <= currentTime)
+        {
+            throw ConfigurationError("Retry delay cannot be represented at the current simulation time.");
+        }
+        pendingRetries.emplace(retryTime, Attempt{attempt.requestIndex, attempt.retriesRemaining - 1});
+        ++retriedRejections;
+        return;
+    }
+    Request rejected = request;
+    rejected.reject();
+    globallyRejectedRequests.push_back(rejected);
 }
 
 SimulationReport Simulation::collectReport() const
@@ -162,7 +195,7 @@ SimulationReport Simulation::collectReport() const
         serverReports.emplace_back(server->getId(), completedCount, rejectedCount, totalCount, maxQueueSize);
         serverReports.back().calculateTimeStatistics(completedLocalRequests);
     }
-    return SimulationReport(completedRequests, rejectedRequests, serverReports);
+    return SimulationReport(completedRequests, rejectedRequests, serverReports, retriedRejections);
 }
 
 std::ostream& operator<<(std::ostream& os, const Simulation& simulation)

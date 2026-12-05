@@ -9,10 +9,10 @@
 #include "core/Simulation.h"
 #include "io/file_loading.h"
 
-static SimulationReport runConfiguration(const std::vector<std::unique_ptr<Server>>& servers, const std::vector<Request>& requests, double timeLimit, const char* label)
+static SimulationReport runConfiguration(const std::vector<std::unique_ptr<Server>>& servers, const std::vector<Request>& requests, double timeLimit, const char* label, bool retryEnabled)
 {
     std::cout << "\nRunning configuration " << label << '\n';
-    Simulation simulation(servers, requests, timeLimit, std::make_unique<RoundRobinStrategy>());
+    Simulation simulation(servers, requests, timeLimit, std::make_unique<RoundRobinStrategy>(), retryEnabled);
     Simulation::StepResult result;
     do {
         result = simulation.step();
@@ -23,7 +23,7 @@ static SimulationReport runConfiguration(const std::vector<std::unique_ptr<Serve
     return simulation.collectReport();
 }
 
-int compareConfigurations(const std::string& firstPath, const std::string& secondPath, const std::string& requestsPath)
+int compareConfigurations(const std::string& firstPath, const std::string& secondPath, const std::string& requestsPath, bool retryEnabled)
 {
     try {
         auto firstFile = fileLoading::loadFromFile(firstPath);
@@ -37,8 +37,8 @@ int compareConfigurations(const std::string& firstPath, const std::string& secon
         if (!(std::cin >> timeLimit)) {
             throw ConfigurationError("Invalid input for time limit.");
         }
-        const auto first = runConfiguration(firstServers, requests, timeLimit, "A");
-        const auto second = runConfiguration(secondServers, requests, timeLimit, "B");
+        const auto first = runConfiguration(firstServers, requests, timeLimit, "A", retryEnabled);
+        const auto second = runConfiguration(secondServers, requests, timeLimit, "B", retryEnabled);
         const ComparisonReport comparison(first, second, requests.size(), timeLimit);
         auto output = fileLoading::saveToFile("assets/comparison_report.txt");
         output << "Configuration A: " << firstPath << "\nConfiguration B: " << secondPath

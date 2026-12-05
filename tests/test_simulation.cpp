@@ -949,4 +949,43 @@ void testSimulation()
     assert(networkState.str().find(expectedBandwidth.str()) != std::string::npos);
     assert(networkState.str().find("Type: network | Bandwidth: ") != std::string::npos);
     assert(networkState.str().find("Type: compute") != std::string::npos);
+
+    std::istringstream retryInput(R"([
+        {"id":1,"arrival_time":0,"work_units":2},
+        {"id":2,"arrival_time":0,"work_units":1,"max_retries":1,"retry_delay":2},
+        {"id":3,"arrival_time":0,"work_units":1,"max_retries":1,"retry_delay":1}
+    ])");
+    const auto retryRequests = fileLoading::loadRequestsFromFile(retryInput);
+    const auto retryServers = makeServers({ComputeServer(1, 1.0, 0, 1)});
+    Simulation noRetry(retryServers, retryRequests, 4.0, std::make_unique<RoundRobinStrategy>());
+    while (noRetry.step() == Simulation::StepResult::EventProcessed) {}
+    const auto noRetryReport = noRetry.collectReport();
+    assert(noRetryReport.getCompletedRequestsCount() == 1);
+    assert(noRetryReport.getRejectedRequestsCount() == 2);
+    assert(noRetryReport.rejectedAttemptCount() == 2);
+
+    Simulation retrySimulation(retryServers, retryRequests, 4.0, std::make_unique<RoundRobinStrategy>(), true);
+    assert(retrySimulation.step() == Simulation::StepResult::EventProcessed);
+    const auto pendingReport = retrySimulation.collectReport();
+    assert(pendingReport.rejectedAttemptCount() == 2);
+    assert(pendingReport.getRejectedRequestsCount() == 0);
+
+    Simulation retryCopy(retrySimulation);
+    while (retryCopy.step() == Simulation::StepResult::EventProcessed) {}
+    const auto retryReport = retryCopy.collectReport();
+    assert(retryReport.getCompletedRequestsCount() == 2);
+    assert(retryReport.getRejectedRequestsCount() == 1);
+    assert(retryReport.rejectedAttemptCount() == 3);
+    assert(retryReport.getCompletedRequests().back().getId() == 2);
+    assert(retryReport.getCompletedRequests().back().responseTime() == 3.0);
+    assert(retryReport.getCompletedRequests().back().waitingTime() == 0.0);
+    assert(retryReport.getRejectedRequests().front().getId() == 3);
+
+    Simulation shortRetry(retryServers, retryRequests, 0.5, std::make_unique<RoundRobinStrategy>(), true);
+    assert(shortRetry.step() == Simulation::StepResult::EventProcessed);
+    assert(shortRetry.step() == Simulation::StepResult::TimeLimitReached);
+    const auto shortReport = shortRetry.collectReport();
+    assert(shortReport.getCompletedRequestsCount() == 0);
+    assert(shortReport.getRejectedRequestsCount() == 0);
+    assert(shortReport.rejectedAttemptCount() == 2);
 }

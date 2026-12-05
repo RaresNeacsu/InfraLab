@@ -1,11 +1,13 @@
 #include "errors/ReportError.h"
 #include "errors/ConfigurationError.h"
 #include "reports/SimulationReport.h"
+#include <algorithm>
 #include <stdexcept>
 #include <unordered_set>
 
-SimulationReport::SimulationReport(const std::vector<Request> &completedRequests, const std::vector<Request> &rejectedRequests, const std::vector<ServerStats> &serverReports)
-    : completedRequests(completedRequests), rejectedRequests(rejectedRequests), serverReports(serverReports)
+SimulationReport::SimulationReport(const std::vector<Request> &completedRequests, const std::vector<Request> &rejectedRequests, const std::vector<ServerStats> &serverReports, std::size_t retriedRejections)
+    : completedRequests(completedRequests), rejectedRequests(rejectedRequests),
+      serverReports(serverReports), retriedRejections(retriedRejections)
 {
     std::unordered_set<int> requestIds;
     for (const auto &request : completedRequests)
@@ -15,6 +17,12 @@ SimulationReport::SimulationReport(const std::vector<Request> &completedRequests
             throw ConfigurationError("All requests in completedRequests must be in COMPLETED state.");
         }
     }
+    responseTimes.reserve(completedRequests.size());
+    for (const auto& request : completedRequests)
+    {
+        responseTimes.push_back(request.responseTime());
+    }
+    std::sort(responseTimes.begin(), responseTimes.end());
     for (const auto &request : rejectedRequests)
     {
         if (request.getState() != Request::State::REJECTED || !requestIds.insert(request.getId()).second)
@@ -119,6 +127,33 @@ void SimulationReport::writeQueueAnalysis(std::ostream& os) const
     }
 }
 
+std::size_t SimulationReport::rejectedAttemptCount() const
+{
+    return rejectedRequests.size() + retriedRejections;
+}
+
+std::optional<std::array<double, 2>> SimulationReport::responsePercentiles() const
+{
+    if (responseTimes.empty())
+    {
+        return std::nullopt;
+    }
+    const auto lastIndex = responseTimes.size() - 1;
+    return std::array{responseTimes[lastIndex / 2], responseTimes[lastIndex - responseTimes.size() / 20]};
+}
+
+void SimulationReport::writeResponsePercentiles(std::ostream& os) const
+{
+    if (const auto percentiles = responsePercentiles())
+    {
+        os << "Response p50: " << (*percentiles)[0] << " s, p95: " << (*percentiles)[1] << " s\n";
+    }
+    else
+    {
+        os << "Response p50: N/A, p95: N/A\n";
+    }
+}
+
 std::ostream &operator<<(std::ostream &os, const SimulationReport &report)
 {
     os << "SIMULATION REPORT\n=================\n\n";
@@ -143,6 +178,8 @@ std::ostream &operator<<(std::ostream &os, const SimulationReport &report)
     {
         os << "No completed requests to calculate average times.\n";
     }
+    report.writeResponsePercentiles(os);
+    os << "Rejected attempts: " << report.rejectedAttemptCount() << '\n';
     if (!report.serverReports.empty())
     {
         os << "\nServer Statistics:\n";

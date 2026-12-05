@@ -11,7 +11,7 @@ public:
         COMPLETED,
         REJECTED
     };
-    Request(int id, double arrivalTime, double workUnit, double transferBytes = 0.0);
+    Request(int id, double arrivalTime, double workUnit, double transferBytes = 0.0, int maxRetries = 0, double retryDelay = 0.0);
     void start(double requestStartTime);
     void complete(double requestFinishTime);
     void reject();
@@ -27,10 +27,14 @@ public:
     friend std::ostream& operator<<(std::ostream& os, const Request& request);
 private:
 
+    friend class Simulation;
     int id;
     double arrivalTime;
+    double attemptArrivalTime;
     double workUnit;
     double transferBytes;
+    int maxRetries;
+    double retryDelay;
     State state;
     double startTime=-1.0f;
     double finishTime=-1.0f;

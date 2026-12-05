@@ -4,8 +4,9 @@
 #include <stdexcept>
 #include "errors/RequestStateError.h"
 
-Request::Request(int id, double arrivalTime, double workUnit, double transferBytes)
-    : id(id), arrivalTime(arrivalTime), workUnit(workUnit), transferBytes(transferBytes), state(State::PENDING)
+Request::Request(int id, double arrivalTime, double workUnit, double transferBytes, int maxRetries, double retryDelay)
+    : id(id), arrivalTime(arrivalTime), attemptArrivalTime(arrivalTime), workUnit(workUnit), transferBytes(transferBytes),
+      maxRetries(maxRetries), retryDelay(retryDelay), state(State::PENDING)
 {
     if (id <= 0)
     {
@@ -18,6 +19,11 @@ Request::Request(int id, double arrivalTime, double workUnit, double transferByt
     if (workUnit <= 0.0f || std::isnan(workUnit) || std::isinf(workUnit))
     {
         throw ConfigurationError("Work unit must be a valid positive double.");
+    }
+    if (maxRetries < 0 || !std::isfinite(retryDelay) || retryDelay < 0.0 ||
+        (maxRetries > 0 && retryDelay == 0.0))
+    {
+        throw ConfigurationError("Retry count must be non-negative and enabled retries need a positive finite delay.");
     }
     if (!std::isfinite(transferBytes) || transferBytes < 0 || std::trunc(transferBytes) != transferBytes)
     {
@@ -33,7 +39,7 @@ void Request::start(double requestStartTime)
     }
     if(state == State::PENDING)
     {
-        if(requestStartTime < arrivalTime)
+        if(requestStartTime < attemptArrivalTime)
         {
             throw ConfigurationError("Start time cannot be before arrival time.");
         }
@@ -82,7 +88,7 @@ double Request::waitingTime() const
 {
     if(state == State::IN_PROGRESS || state == State::COMPLETED)
     {
-        return startTime - arrivalTime;
+        return startTime - attemptArrivalTime;
     }
     else
     {

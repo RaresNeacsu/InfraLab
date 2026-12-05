@@ -265,7 +265,7 @@ void testSimulationReport()
     assert(&returnedStream == &emptyOutput);
     const std::string emptyText =
         "SIMULATION REPORT\n=================\n\nCompleted Requests: 0\n\nRejected Requests: 0\n\n"
-        "No completed requests to calculate average times.\n";
+        "No completed requests to calculate average times.\nResponse p50: N/A, p95: N/A\nRejected attempts: 0\n";
     assert(emptyOutput.str() == emptyText);
     returnedStream << "end";
     assert(emptyOutput.str() == emptyText + "end");
@@ -274,7 +274,7 @@ void testSimulationReport()
     std::ostringstream expectedRejected;
     expectedRejected << "SIMULATION REPORT\n=================\n\nCompleted Requests: 0\n\nRejected Requests: 2\n"
                      << "  " << rejected << "\n  " << otherRejected << "\n\n"
-                     << "No completed requests to calculate average times.\n";
+                     << "No completed requests to calculate average times.\nResponse p50: N/A, p95: N/A\nRejected attempts: 2\n";
     assert(rejectedOutput.str() == expectedRejected.str());
 
     // test operator<< - completed and mixed reports ///////////////////////////////////////////
@@ -285,14 +285,14 @@ void testSimulationReport()
     expected << "SIMULATION REPORT\n=================\n\nCompleted Requests: 2\n"
              << "  " << first << "\n  " << second << "\n\nRejected Requests: 2\n"
              << "  " << rejected << "\n  " << otherRejected << "\n\n"
-             << "Average Waiting Time: 0.25 s\nAverage Response Time: 1.375 s\n";
+             << "Average Waiting Time: 0.25 s\nAverage Response Time: 1.375 s\nResponse p50: 0.25 s, p95: 2.5 s\nRejected attempts: 2\n";
     assert(output.str() == expected.str() && "Output must list each Request in input order with correct averages");
     const SimulationReport printableCompleted(std::vector<Request>{first}, noRequests);
     std::ostringstream completedOutput;
     completedOutput << printableCompleted;
     std::ostringstream expectedCompleted;
     expectedCompleted << "SIMULATION REPORT\n=================\n\nCompleted Requests: 1\n  " << first
-                      << "\n\nRejected Requests: 0\n\nAverage Waiting Time: 0.5 s\nAverage Response Time: 2.5 s\n";
+                      << "\n\nRejected Requests: 0\n\nAverage Waiting Time: 0.5 s\nAverage Response Time: 2.5 s\nResponse p50: 2.5 s, p95: 2.5 s\nRejected attempts: 0\n";
     assert(completedOutput.str() == expectedCompleted.str());
     std::ostringstream repeatedOutput;
     repeatedOutput << printable;
