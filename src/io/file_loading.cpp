@@ -1,6 +1,7 @@
 #include "core/servers/ComputeServer.h"
 #include "core/servers/DatabaseServer.h"
 #include "core/servers/NetworkServer.h"
+#include "core/servers/CompressionServer.h"
 #include <fstream>
 #include <limits>
 #include <cmath>
@@ -86,6 +87,10 @@ std::vector<std::unique_ptr<Server>> fileLoading::loadServersFromFile(std::istre
         } else if (type == "network") {
             servers.push_back(std::make_unique<NetworkServer>(
                 id, speed, queueLimit, capacity, readNumber(item, "bandwidth_bytes_per_second")));
+        } else if (type == "compression") {
+            servers.push_back(std::make_unique<CompressionServer>(
+                id, speed, queueLimit, capacity, readNumber(item, "bandwidth_bytes_per_second"),
+                readNumber(item, "compression_bytes_per_second"), readNumber(item, "compression_ratio")));
         } else {
             throw ConfigurationError("Unknown server type: " + type);
         }

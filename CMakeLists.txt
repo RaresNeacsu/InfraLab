@@ -75,6 +75,7 @@ target_sources(${MAIN_LIBRARY_NAME}
         src/core/servers/compute_server.cpp
         src/core/servers/database_server.cpp
         src/core/servers/network_server.cpp
+        src/core/servers/compression_server.cpp
         src/core/simulation.cpp
         src/reports/simulation_report.cpp
         src/io/file_loading.cpp
