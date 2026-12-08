@@ -5,7 +5,6 @@
 #include "routing/LeastLoadedStrategy.h"
 #include "routing/FastestServerStrategy.h"
 #include <memory>
-#include <optional>
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -88,9 +87,8 @@ int main(int argc, char** argv) {
 
     std::cout << "\n\nRunning simulation (time limit: " << timeLimit << " s)...\n";
 
-    std::optional<SimulationReport> simulationReport;
-    Simulation::StepResult result;
     try {
+        Simulation::StepResult result;
         Simulation simulation(servers, requests, timeLimit, std::move(strategy), retryEnabled);
 
         do {
@@ -98,23 +96,13 @@ int main(int argc, char** argv) {
             std::cout<<std::endl<<simulation<<std::endl;
         } while (result == Simulation::StepResult::EventProcessed);
 
-        simulationReport.emplace(simulation.collectReport());
-    } catch (const InfraLabError& e) {
-        std::cerr << "InfraLab error: " << e.what() << '\n';
-        return 1;
-    } catch (const std::exception& e) {
-        std::cerr << "Error running simulation: " << e.what() << '\n';
-        return 1;
-    }
+        if (result == Simulation::StepResult::TimeLimitReached) {
+            std::cout << "Simulation stopped due to time limit." << std::endl;
+        } else if (result == Simulation::StepResult::Completed) {
+            std::cout << "Simulation completed all events." << std::endl;
+        }
 
-    if(result == Simulation::StepResult::TimeLimitReached) {
-        std::cout << "Simulation stopped due to time limit." << std::endl;
-    } else if(result == Simulation::StepResult::Completed) {
-        std::cout << "Simulation completed all events." << std::endl;
-    }
-
-    const auto& report = *simulationReport;
-    try {
+        const auto report = simulation.collectReport();
         std::ofstream reportFile = fileLoading::saveToFile("assets/simulation_report.txt");
         if (!reportFile) {
             throw FileError("Failed to create simulation report file.");

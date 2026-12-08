@@ -1,5 +1,8 @@
 #include "core/Simulation.h"
 #include "core/servers/ComputeServer.h"
+#include "errors/ConfigurationError.h"
+#include "errors/InfraLabError.h"
+#include "errors/SimulationTimeError.h"
 #include "routing/RoundRobinStrategy.h"
 
 #include <cpp-httplib/httplib.h>
@@ -15,7 +18,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
-#include <stdexcept>
+#include <exception>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -45,12 +48,12 @@ public:
 
         port = server.bind_to_any_port(loopback);
         if (port <= 0) {
-            throw std::runtime_error("Could not bind the benchmark HTTP service to localhost");
+            throw InfraLabError("Could not bind the benchmark HTTP service to localhost");
         }
         listener = std::jthread([this] { server.listen_after_bind(); });
         server.wait_until_ready();
         if (!server.is_running()) {
-            throw std::runtime_error("Benchmark HTTP service could not start");
+            throw InfraLabError("Benchmark HTTP service could not start");
         }
     }
 
@@ -80,7 +83,7 @@ public:
                 client.set_read_timeout(10);
                 const auto result = client.Get("/work");
                 if (!result || (result->status != 200 && result->status != 503)) {
-                    throw std::runtime_error("Benchmark request failed at the HTTP layer");
+                    throw InfraLabError("Benchmark request failed at the HTTP layer");
                 }
             }));
         }
@@ -89,7 +92,7 @@ public:
         }
         const std::lock_guard lock(mutex);
         if (std::ssize(invocations) != count) {
-            throw std::runtime_error("Observed a different number of HTTP requests than scheduled");
+            throw InfraLabError("Observed a different number of HTTP requests than scheduled");
         }
         return invocations;
     }
@@ -153,7 +156,7 @@ double calibrate(HttpWorkload& workload)
     std::vector<double> durations;
     for (const auto& record : records) {
         if (!record.accepted || workload.queuePeak() != 0) {
-            throw std::runtime_error("Calibration traffic queued or was rejected");
+            throw ConfigurationError("Calibration traffic queued or was rejected");
         }
         durations.push_back(Seconds(record.finish - record.start).count());
     }
@@ -204,7 +207,7 @@ void compare(HttpWorkload& workload, int count, double rate, double serviceTime)
         result = simulation.step();
     }
     if (result != Simulation::StepResult::Completed) {
-        throw std::runtime_error("Simulation did not drain before the observation window ended");
+        throw SimulationTimeError("Simulation did not drain before the observation window ended");
     }
 
     const SimulationReport measured(completed, rejected);
@@ -229,7 +232,7 @@ int readCount(std::string_view text, int minimum, int maximum)
     const auto end = text.data() + text.size();
     const auto [parsed, error] = std::from_chars(text.data(), end, value);
     if (error != std::errc{} || parsed != end || value < minimum || value > maximum) {
-        throw std::runtime_error("Requests must be an integer from 20 to 500 and runs from 1 to 30");
+        throw ConfigurationError("Requests must be an integer from 20 to 500 and runs from 1 to 30");
     }
     return value;
 }
@@ -239,7 +242,7 @@ int main(int argc, char** argv)
 {
     try {
         if (argc > 3) {
-            throw std::runtime_error("Usage: infralab_benchmark [requests-per-scenario] [runs]");
+            throw ConfigurationError("Usage: infralab_benchmark [requests-per-scenario] [runs]");
         }
         const int count = argc > 1 ? readCount(argv[1], 20, 500) : 120;
         const int runs = argc > 2 ? readCount(argv[2], 1, 30) : 3;
