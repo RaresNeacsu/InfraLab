@@ -47,10 +47,16 @@ for how invocation times and durations are converted.
 
 ### Validate the model with real HTTP
 
+From the repository root, configure a separate build directory for the benchmark:
+
 ```sh
-cmake --build build --config Debug --target infralab_benchmark
-./build/infralab_benchmark 45 3
+cmake -S . -B build/http-benchmark -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/http-benchmark --target infralab_benchmark --config Debug --parallel 2
+./build/http-benchmark/infralab_benchmark 45 3
 ```
+
+For Visual Studio, run `.\build\http-benchmark\Debug\infralab_benchmark.exe 45 3`
+from PowerShell after the build.
 
 The arguments are requests per scenario (20–500, default 120) and repetitions
 (1–30, default 3). The C++ benchmark opens a temporary port on `127.0.0.1`,
@@ -60,8 +66,30 @@ waiting and HTTP 503 for excess arrivals.
 
 InfraLab replays the observed arrival times with the median service time. The
 table compares completed requests per second, rejection rate, p50, p95, and
-peak queue size. Latency is measured at the service from admission to
-completion. The measured values depend on the machine and build type.
+peak queue size. It also shows the observed arrival rate and splits timing
+into total response time, queue wait, and service time. Timing percentiles
+cover completed requests. The measured values depend on the machine and build type.
+
+Compare calibration with and without warm-up at the same rates (147, 279, and
+440 requests per second):
+
+```sh
+./build/http-benchmark/infralab_benchmark 300 3 --fixed-rates
+./build/http-benchmark/infralab_benchmark 300 3 --fixed-rates --warmup
+```
+
+With `--warmup`, the server handles 100 requests at 100 requests per second
+before the 20-request calibration. The warm-up samples are discarded.
+
+To check the queue with a fixed 3.4 ms service target on both sides, run:
+
+```sh
+./build/http-benchmark/infralab_benchmark 300 3 --fixed-rates --controlled
+```
+
+In controlled mode the HTTP worker holds its slot until the target duration
+has elapsed. The reported HTTP service time includes any OS scheduling delay.
+InfraLab uses exactly 3.4 ms. This mode skips CPU calibration.
 
 ### Server types, retries, and reports
 

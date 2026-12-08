@@ -8,6 +8,7 @@
 #include <cpp-httplib/httplib.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
@@ -29,6 +30,7 @@ using Clock = std::chrono::steady_clock;
 using Seconds = std::chrono::duration<double>;
 constexpr char loopback[] = "127.0.0.1";
 constexpr int queueLimit = 8;
+constexpr Seconds controlledServiceTime{0.0034};
 
 struct Invocation {
     Clock::time_point arrival;
@@ -39,7 +41,8 @@ struct Invocation {
 
 class HttpWorkload {
 public:
-    HttpWorkload()
+    explicit HttpWorkload(bool useControlledService)
+        : controlledService(useControlledService)
     {
         server.new_task_queue = [] { return new httplib::ThreadPool(queueLimit + 8); };
         server.Get("/work", [this](const httplib::Request&, httplib::Response& response) {
@@ -119,12 +122,16 @@ private:
         const auto start = Clock::now();
         lock.unlock();
 
-        // A serial integer workload with an observable result in the HTTP response.
         std::uint64_t checksum = static_cast<std::uint64_t>(ticket) + 1;
-        for (int iteration = 0; iteration < 1'000'000; ++iteration) {
-            checksum ^= checksum << 13;
-            checksum ^= checksum >> 7;
-            checksum ^= checksum << 17;
+        if (controlledService) {
+            std::this_thread::sleep_until(start + std::chrono::ceil<Clock::duration>(controlledServiceTime));
+        } else {
+            // A serial integer workload with an observable result in the HTTP response.
+            for (int iteration = 0; iteration < 1'000'000; ++iteration) {
+                checksum ^= checksum << 13;
+                checksum ^= checksum >> 7;
+                checksum ^= checksum << 17;
+            }
         }
 
         lock.lock();
@@ -146,6 +153,7 @@ private:
     int finished = 0;
     int peak = 0;
     int port = 0;
+    bool controlledService;
     httplib::Server server;
     std::jthread listener;
 };
@@ -172,6 +180,13 @@ void printMetric(std::string_view label, double measured, double simulated)
               << std::setw(12) << simulated - measured << '\n';
 }
 
+std::array<double, 2> timingPercentiles(std::vector<double>& times)
+{
+    std::sort(times.begin(), times.end());
+    const auto last = times.size() - 1;
+    return {times[last / 2], times[last - times.size() / 20]};
+}
+
 void compare(HttpWorkload& workload, int count, double rate, double serviceTime)
 {
     const auto records = workload.run(count, rate);
@@ -179,6 +194,8 @@ void compare(HttpWorkload& workload, int count, double rate, double serviceTime)
     std::vector<Request> traffic;
     std::vector<Request> completed;
     std::vector<Request> rejected;
+    std::vector<double> httpWaitingTimes;
+    std::vector<double> httpServiceTimes;
     double horizon = 0.0;
     int id = 0;
     for (const auto& record : records) {
@@ -188,6 +205,8 @@ void compare(HttpWorkload& workload, int count, double rate, double serviceTime)
         horizon = std::max(horizon, arrival + (queueLimit + 1) * serviceTime);
         if (record.accepted) {
             const double finish = Seconds(record.finish - origin).count();
+            httpWaitingTimes.push_back(Seconds(record.start - record.arrival).count());
+            httpServiceTimes.push_back(Seconds(record.finish - record.start).count());
             measured.start(Seconds(record.start - origin).count());
             measured.complete(finish);
             completed.push_back(measured);
@@ -212,7 +231,14 @@ void compare(HttpWorkload& workload, int count, double rate, double serviceTime)
 
     const SimulationReport measured(completed, rejected);
     const auto simulated = simulation.collectReport();
-    std::cout << "\nScheduled: " << rate << " req/s | Observation window: " << horizon << " s\n"
+    const double arrivalSpan = Seconds(records.back().arrival - origin).count();
+    std::cout << "\nScheduled: " << rate << " req/s | Observed arrivals: ";
+    if (arrivalSpan > 0.0) {
+        std::cout << (records.size() - 1) / arrivalSpan << " req/s";
+    } else {
+        std::cout << "N/A";
+    }
+    std::cout << " | Observation window: " << horizon << " s\n"
               << std::left << std::setw(22) << "Metric" << std::right
               << std::setw(12) << "HTTP" << std::setw(12) << "InfraLab" << std::setw(12) << "Difference" << '\n';
     printMetric("Completed/s", measured.getCompletedRequestsCount() / horizon,
@@ -223,6 +249,17 @@ void compare(HttpWorkload& workload, int count, double rate, double serviceTime)
     const auto simulationTiming = simulated.responsePercentiles().value();
     printMetric("Response p50 (ms)", 1000.0 * httpTiming[0], 1000.0 * simulationTiming[0]);
     printMetric("Response p95 (ms)", 1000.0 * httpTiming[1], 1000.0 * simulationTiming[1]);
+    std::vector<double> simulationWaitingTimes;
+    for (const auto& request : simulated.getCompletedRequests()) {
+        simulationWaitingTimes.push_back(request.waitingTime());
+    }
+    const auto httpWaiting = timingPercentiles(httpWaitingTimes);
+    const auto simulationWaiting = timingPercentiles(simulationWaitingTimes);
+    const auto httpService = timingPercentiles(httpServiceTimes);
+    printMetric("Waiting p50 (ms)", 1000.0 * httpWaiting[0], 1000.0 * simulationWaiting[0]);
+    printMetric("Waiting p95 (ms)", 1000.0 * httpWaiting[1], 1000.0 * simulationWaiting[1]);
+    printMetric("Service p50 (ms)", 1000.0 * httpService[0], 1000.0 * serviceTime);
+    printMetric("Service p95 (ms)", 1000.0 * httpService[1], 1000.0 * serviceTime);
     printMetric("Peak queue", workload.queuePeak(), simulated.getServerReports().front().getMaxWaitingQueueSize());
 }
 
@@ -241,19 +278,46 @@ int readCount(std::string_view text, int minimum, int maximum)
 int main(int argc, char** argv)
 {
     try {
-        if (argc > 3) {
-            throw ConfigurationError("Usage: infralab_benchmark [requests-per-scenario] [runs]");
+        bool warmup = false;
+        bool fixedRates = false;
+        bool controlledService = false;
+        std::vector<std::string_view> positional;
+        for (int i = 1; i < argc; ++i) {
+            const std::string_view argument = argv[i];
+            if (argument == "--warmup") {
+                warmup = true;
+            } else if (argument == "--fixed-rates") {
+                fixedRates = true;
+            } else if (argument == "--controlled") {
+                controlledService = true;
+            } else {
+                positional.push_back(argument);
+            }
         }
-        const int count = argc > 1 ? readCount(argv[1], 20, 500) : 120;
-        const int runs = argc > 2 ? readCount(argv[2], 1, 30) : 3;
-        HttpWorkload workload;
-        const double serviceTime = calibrate(workload);
+        if (positional.size() > 2) {
+            throw ConfigurationError(
+                "Usage: infralab_benchmark [requests-per-scenario] [runs] [--fixed-rates] [--warmup] [--controlled]");
+        }
+        if (controlledService && warmup) {
+            throw ConfigurationError("--warmup applies only to CPU calibration. Controlled mode uses a fixed service time.");
+        }
+        const int count = positional.empty() ? 120 : readCount(positional.front(), 20, 500);
+        const int runs = positional.size() < 2 ? 3 : readCount(positional[1], 1, 30);
+        HttpWorkload workload(controlledService);
+        if (warmup) {
+            std::cout << "Warm-up: 100 requests at 100 req/s, excluded from calibration\n";
+            workload.run(100, 100.0);
+        }
+        const double serviceTime = controlledService ? controlledServiceTime.count() : calibrate(workload);
+        const auto rates = fixedRates ? std::array{147.0, 279.0, 440.0}
+                                     : std::array{0.50 / serviceTime, 0.95 / serviceTime, 1.50 / serviceTime};
         std::cout << std::fixed << std::setprecision(2)
-                  << "Median service time: " << 1000.0 * serviceTime << " ms\n";
+                  << (controlledService ? "Controlled service target: " : "Median service time: ")
+                  << 1000.0 * serviceTime << " ms\n";
         for (int run = 1; run <= runs; ++run) {
             std::cout << "\nRun " << run << '\n';
-            for (const double load : {0.50, 0.95, 1.50}) {
-                compare(workload, count, load / serviceTime, serviceTime);
+            for (const double rate : rates) {
+                compare(workload, count, rate, serviceTime);
             }
         }
         return 0;
